@@ -326,7 +326,7 @@ function renderDeveloper() {
           <button class="btn danger" data-reset="seed">Reset to baseline</button>
           <button class="btn danger" data-reset="empty">Wipe all data</button>
         </div>
-        <p class="small muted" style="margin:0">Baseline = 2 QXM-native customers and jobs, nothing from QuickBooks. Click twice to confirm.</p>
+        <p class="small muted" style="margin:0">Baseline = a few months of QXM-native history (10 customers, 12 jobs across every stage), nothing from QuickBooks. Click twice to confirm.</p>
       </div>`)}
       ${panel('Webhooks', `<div class="panel-body" id="webhooks"><span class="muted">Loading…</span></div>`)}
     </div>

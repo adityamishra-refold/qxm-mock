@@ -106,7 +106,7 @@ With Refold doing the sync, point the workflow at the mock and skip the simulato
 
 ### Reset between rehearsals
 
-- `POST /mock/reset` (or `POST /reset`): back to the baseline seed, with 2 QXM-native customers and jobs and nothing from QuickBooks.
+- `POST /mock/reset` (or `POST /reset`): back to the baseline seed: a few months of QXM-native history (10 customers, 12 jobs across every stage, 12 invoices, 13 payments, 5 suppliers, 17 price book items) and nothing from QuickBooks.
 - `POST /mock/reset {"mode":"empty"}`: wipes all data.
 - Credentials and the Refold connection survive both.
 
