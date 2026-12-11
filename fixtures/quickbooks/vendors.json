@@ -1,0 +1,18 @@
+{
+  "QueryResponse": {
+    "Vendor": [
+      { "Id": "41", "SyncToken": "2", "DisplayName": "Arizona Tile – Slab Yard", "CompanyName": "Arizona Tile LLC", "GivenName": "Rosa", "FamilyName": "Ibarra",
+        "PrimaryEmailAddr": { "Address": "orders@aztile.example" }, "PrimaryPhone": { "FreeFormNumber": "(480) 555-0110" },
+        "BillAddr": { "Id": "90", "Line1": "8829 S Priest Dr", "City": "Tempe", "CountrySubDivisionCode": "AZ", "PostalCode": "85284", "Country": "US" },
+        "AcctNum": "CCS-2231", "TermRef": { "value": "3" }, "Active": true, "Balance": 0, "Vendor1099": false },
+      { "Id": "42", "SyncToken": "0", "DisplayName": "MSI Surfaces – Phoenix", "CompanyName": "M S International Inc.",
+        "PrimaryEmailAddr": { "Address": "phoenix@msisurfaces.example" }, "PrimaryPhone": { "FreeFormNumber": "(602) 555-0177" },
+        "BillAddr": { "Id": "91", "Line1": "4405 W Buckeye Rd", "City": "Phoenix", "CountrySubDivisionCode": "AZ", "PostalCode": "85043", "Country": "US" },
+        "AcctNum": "MSI-88017", "TermRef": { "value": "3" }, "Active": true, "Balance": 0, "Vendor1099": false },
+      { "Id": "43", "SyncToken": "1", "DisplayName": "Desert Sink & Fixture Supply", "CompanyName": "Desert Sink & Fixture Supply Co.",
+        "PrimaryEmailAddr": { "Address": "sales@desertsink.example" }, "PrimaryPhone": { "FreeFormNumber": "(623) 555-0102" },
+        "BillAddr": { "Id": "92", "Line1": "1550 N 27th Ave", "City": "Phoenix", "CountrySubDivisionCode": "AZ", "PostalCode": "85009", "Country": "US" },
+        "TermRef": { "value": "2" }, "Active": true, "Balance": 0, "Vendor1099": false }
+    ]
+  }
+}

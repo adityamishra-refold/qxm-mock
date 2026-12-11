@@ -1,0 +1,43 @@
+{
+  "QueryResponse": {
+    "Customer": [
+      { "Id": "12", "SyncToken": "4", "DisplayName": "Desert Ridge Builders", "CompanyName": "Desert Ridge Builders Inc.", "GivenName": "Tom", "FamilyName": "Kessler",
+        "PrimaryEmailAddr": { "Address": "tom@desertridge.example" }, "PrimaryPhone": { "FreeFormNumber": "(480) 555-0123" },
+        "BillAddr": { "Id": "31", "Line1": "34505 N Scottsdale Rd, Ste 110", "City": "Scottsdale", "CountrySubDivisionCode": "AZ", "PostalCode": "85266", "Country": "US" },
+        "SalesTermRef": { "value": "3" }, "DefaultTaxCodeRef": { "value": "2" }, "Taxable": true, "Job": false, "BillWithParent": false, "Active": true, "Balance": 0,
+        "Notes": "Production builder – 12 to 15 kitchens a year", "MetaData": { "CreateTime": "2024-04-02T10:00:00-07:00", "LastUpdatedTime": "2026-11-20T14:31:00-07:00" } },
+      { "Id": "14", "SyncToken": "1", "DisplayName": "Saguaro Kitchen & Bath", "CompanyName": "Saguaro Kitchen & Bath LLC", "GivenName": "Dana", "FamilyName": "Whitfield",
+        "PrimaryEmailAddr": { "Address": "dana@saguarokb.example" }, "PrimaryPhone": { "FreeFormNumber": "(602) 555-0164" },
+        "BillAddr": { "Id": "32", "Line1": "15210 N Hayden Rd", "City": "Scottsdale", "CountrySubDivisionCode": "AZ", "PostalCode": "85260", "Country": "US" },
+        "SalesTermRef": { "value": "4" }, "DefaultTaxCodeRef": { "value": "3" }, "Taxable": true, "Job": false, "BillWithParent": false, "Active": true, "Balance": 0,
+        "MetaData": { "CreateTime": "2024-09-18T10:00:00-07:00", "LastUpdatedTime": "2026-10-02T09:05:00-07:00" } },
+      { "Id": "15", "SyncToken": "0", "DisplayName": "Hendricks, Paul & Anne", "GivenName": "Paul", "FamilyName": "Hendricks",
+        "PrimaryEmailAddr": { "Address": "paul.hendricks@example.com" }, "PrimaryPhone": { "FreeFormNumber": "(480) 555-0199" },
+        "BillAddr": { "Id": "33", "Line1": "6020 E Rose Garden Ln", "City": "Cave Creek", "CountrySubDivisionCode": "AZ", "PostalCode": "85331", "Country": "US" },
+        "SalesTermRef": { "value": "1" }, "DefaultTaxCodeRef": { "value": "2" }, "Taxable": true, "Job": false, "BillWithParent": false, "Active": true, "Balance": 0,
+        "MetaData": { "CreateTime": "2026-11-28T16:40:00-07:00", "LastUpdatedTime": "2026-11-28T16:40:00-07:00" } },
+      { "Id": "16", "SyncToken": "2", "DisplayName": "Northsight Medical Plaza", "CompanyName": "Northsight Medical Plaza LP", "GivenName": "Grace", "FamilyName": "Oyelaran",
+        "PrimaryEmailAddr": { "Address": "facilities@northsightmed.example" }, "PrimaryPhone": { "FreeFormNumber": "(480) 555-0150" },
+        "BillAddr": { "Id": "34", "Line1": "10200 N 92nd St", "City": "Scottsdale", "CountrySubDivisionCode": "AZ", "PostalCode": "85258", "Country": "US" },
+        "SalesTermRef": { "value": "3" }, "DefaultTaxCodeRef": { "value": "3" }, "Taxable": true, "Job": false, "BillWithParent": false, "Active": true, "Balance": 0,
+        "MetaData": { "CreateTime": "2025-05-06T10:00:00-07:00", "LastUpdatedTime": "2026-08-14T11:00:00-07:00" } },
+
+      { "Id": "58", "SyncToken": "1", "DisplayName": "Smith Residence – Kitchen", "FullyQualifiedName": "Desert Ridge Builders:Smith Residence – Kitchen",
+        "Job": true, "Level": 1, "ParentRef": { "value": "12" }, "BillWithParent": true, "Active": true, "Balance": 0,
+        "ShipAddr": { "Id": "40", "Line1": "4410 E Cave Creek Rd", "City": "Cave Creek", "CountrySubDivisionCode": "AZ", "PostalCode": "85331", "Country": "US" },
+        "Notes": "Quartz Group 3, mitered island, 62 sqft", "MetaData": { "CreateTime": "2026-12-01T09:12:00-07:00", "LastUpdatedTime": "2026-12-03T15:20:00-07:00" } },
+      { "Id": "59", "SyncToken": "0", "DisplayName": "Kessler Spec Home – Lot 14", "FullyQualifiedName": "Desert Ridge Builders:Kessler Spec Home – Lot 14",
+        "Job": true, "Level": 1, "ParentRef": { "value": "12" }, "BillWithParent": true, "Active": true, "Balance": 0,
+        "ShipAddr": { "Id": "41", "Line1": "29118 N 64th Pl", "City": "Cave Creek", "CountrySubDivisionCode": "AZ", "PostalCode": "85331", "Country": "US" },
+        "Notes": "Kitchen + 3 baths, Granite Level 2", "MetaData": { "CreateTime": "2026-11-10T09:00:00-07:00", "LastUpdatedTime": "2026-11-10T09:00:00-07:00" } },
+      { "Id": "61", "SyncToken": "0", "DisplayName": "Hendricks – Kitchen & Island", "FullyQualifiedName": "Hendricks, Paul & Anne:Hendricks – Kitchen & Island",
+        "Job": true, "Level": 1, "ParentRef": { "value": "15" }, "BillWithParent": true, "Active": true, "Balance": 0,
+        "ShipAddr": { "Id": "42", "Line1": "6020 E Rose Garden Ln", "City": "Cave Creek", "CountrySubDivisionCode": "AZ", "PostalCode": "85331", "Country": "US" },
+        "MetaData": { "CreateTime": "2026-11-28T16:45:00-07:00", "LastUpdatedTime": "2026-11-28T16:45:00-07:00" } },
+      { "Id": "62", "SyncToken": "3", "DisplayName": "Saguaro Showroom Display", "FullyQualifiedName": "Saguaro Kitchen & Bath:Saguaro Showroom Display",
+        "Job": true, "Level": 1, "ParentRef": { "value": "14" }, "BillWithParent": true, "Active": true, "Balance": 0,
+        "ShipAddr": { "Id": "43", "Line1": "15210 N Hayden Rd", "City": "Scottsdale", "CountrySubDivisionCode": "AZ", "PostalCode": "85260", "Country": "US" },
+        "Notes": "Taj Mahal display vignette", "MetaData": { "CreateTime": "2026-10-20T09:00:00-07:00", "LastUpdatedTime": "2026-11-30T12:00:00-07:00" } }
+    ]
+  }
+}

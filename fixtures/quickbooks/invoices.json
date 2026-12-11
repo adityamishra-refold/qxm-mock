@@ -1,0 +1,46 @@
+{
+  "QueryResponse": {
+    "Invoice": [
+      { "Id": "130", "SyncToken": "0", "DocNumber": "1041", "TxnDate": "2026-12-03", "DueDate": "2026-12-18",
+        "CustomerRef": { "value": "58", "name": "Desert Ridge Builders:Smith Residence – Kitchen" }, "SalesTermRef": { "value": "2" },
+        "CustomField": [ { "DefinitionId": "1", "Name": "Invoice Type", "Type": "StringType", "StringValue": "Deposit" }, { "DefinitionId": "2", "Name": "Contract Value", "Type": "StringType", "StringValue": "9800.00" } ],
+        "Line": [
+          { "Id": "1", "LineNum": 1, "Description": "50% deposit – Smith Residence kitchen (Quartz Group 3, 62 sqft, mitered island)", "Amount": 4900, "DetailType": "SalesItemLineDetail",
+            "SalesItemLineDetail": { "ItemRef": { "value": "29", "name": "Project Deposit" }, "Qty": 1, "UnitPrice": 4900, "TaxCodeRef": { "value": "NON" } } },
+          { "Amount": 4900, "DetailType": "SubTotalLineDetail", "SubTotalLineDetail": {} }
+        ],
+        "TxnTaxDetail": { "TotalTax": 0 }, "TotalAmt": 4900, "Balance": 4900, "BillEmail": { "Address": "tom@desertridge.example" },
+        "CustomerMemo": { "value": "Deposit reserves your fabrication slot." }, "MetaData": { "CreateTime": "2026-12-03T15:22:00-07:00", "LastUpdatedTime": "2026-12-03T15:22:00-07:00" } },
+      { "Id": "131", "SyncToken": "1", "DocNumber": "1042", "TxnDate": "2026-11-12", "DueDate": "2026-11-27",
+        "CustomerRef": { "value": "59", "name": "Desert Ridge Builders:Kessler Spec Home – Lot 14" }, "SalesTermRef": { "value": "2" },
+        "CustomField": [ { "DefinitionId": "1", "Name": "Invoice Type", "Type": "StringType", "StringValue": "Deposit" }, { "DefinitionId": "2", "Name": "Contract Value", "Type": "StringType", "StringValue": "14200.00" } ],
+        "Line": [
+          { "Id": "1", "LineNum": 1, "Description": "50% deposit – Lot 14 kitchen and 3 baths (Granite Level 2)", "Amount": 7100, "DetailType": "SalesItemLineDetail",
+            "SalesItemLineDetail": { "ItemRef": { "value": "29", "name": "Project Deposit" }, "Qty": 1, "UnitPrice": 7100, "TaxCodeRef": { "value": "NON" } } },
+          { "Amount": 7100, "DetailType": "SubTotalLineDetail", "SubTotalLineDetail": {} }
+        ],
+        "TxnTaxDetail": { "TotalTax": 0 }, "TotalAmt": 7100, "Balance": 0, "MetaData": { "CreateTime": "2026-11-12T10:00:00-07:00", "LastUpdatedTime": "2026-11-19T11:30:00-07:00" } },
+      { "Id": "132", "SyncToken": "0", "DocNumber": "1043", "TxnDate": "2026-11-29", "DueDate": "2026-11-29",
+        "CustomerRef": { "value": "61", "name": "Hendricks, Paul & Anne:Hendricks – Kitchen & Island" }, "SalesTermRef": { "value": "1" },
+        "CustomField": [ { "DefinitionId": "1", "Name": "Invoice Type", "Type": "StringType", "StringValue": "Deposit" }, { "DefinitionId": "2", "Name": "Contract Value", "Type": "StringType", "StringValue": "7450.00" } ],
+        "Line": [
+          { "Id": "1", "LineNum": 1, "Description": "50% deposit – Hendricks kitchen & island", "Amount": 3725, "DetailType": "SalesItemLineDetail",
+            "SalesItemLineDetail": { "ItemRef": { "value": "29", "name": "Project Deposit" }, "Qty": 1, "UnitPrice": 3725, "TaxCodeRef": { "value": "NON" } } },
+          { "Amount": 3725, "DetailType": "SubTotalLineDetail", "SubTotalLineDetail": {} }
+        ],
+        "TxnTaxDetail": { "TotalTax": 0 }, "TotalAmt": 3725, "Balance": 3725, "MetaData": { "CreateTime": "2026-11-29T09:00:00-07:00", "LastUpdatedTime": "2026-11-29T09:00:00-07:00" } },
+      { "Id": "133", "SyncToken": "2", "DocNumber": "1044", "TxnDate": "2026-12-05", "DueDate": "2027-01-04",
+        "CustomerRef": { "value": "62", "name": "Saguaro Kitchen & Bath:Saguaro Showroom Display" }, "SalesTermRef": { "value": "3" },
+        "CustomField": [ { "DefinitionId": "1", "Name": "Invoice Type", "Type": "StringType", "StringValue": "Final" } ],
+        "Line": [
+          { "Id": "1", "LineNum": 1, "Description": "Quartzite – Taj Mahal, 3cm", "Amount": 3136, "DetailType": "SalesItemLineDetail", "SalesItemLineDetail": { "ItemRef": { "value": "21", "name": "Quartzite – Taj Mahal" }, "Qty": 28, "UnitPrice": 112, "TaxCodeRef": { "value": "TAX" } } },
+          { "Id": "2", "LineNum": 2, "Description": "Fabrication – Standard", "Amount": 504, "DetailType": "SalesItemLineDetail", "SalesItemLineDetail": { "ItemRef": { "value": "22", "name": "Fabrication – Standard" }, "Qty": 28, "UnitPrice": 18, "TaxCodeRef": { "value": "TAX" } } },
+          { "Id": "3", "LineNum": 3, "Description": "Edge – Mitered 2\"", "Amount": 532, "DetailType": "SalesItemLineDetail", "SalesItemLineDetail": { "ItemRef": { "value": "23", "name": "Edge – Mitered 2\"" }, "Qty": 14, "UnitPrice": 38, "TaxCodeRef": { "value": "TAX" } } },
+          { "Id": "4", "LineNum": 4, "Description": "Installation", "Amount": 420, "DetailType": "SalesItemLineDetail", "SalesItemLineDetail": { "ItemRef": { "value": "27", "name": "Installation" }, "Qty": 28, "UnitPrice": 15, "TaxCodeRef": { "value": "TAX" } } },
+          { "Amount": 4592, "DetailType": "SubTotalLineDetail", "SubTotalLineDetail": {} }
+        ],
+        "TxnTaxDetail": { "TxnTaxCodeRef": { "value": "3" }, "TotalTax": 394.91 }, "TotalAmt": 4986.91, "Balance": 4986.91,
+        "MetaData": { "CreateTime": "2026-12-05T10:00:00-07:00", "LastUpdatedTime": "2026-12-06T08:30:00-07:00" } }
+    ]
+  }
+}

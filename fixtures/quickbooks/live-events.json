@@ -1,0 +1,22 @@
+{
+  "_comment": "Records that 'happen in QuickBooks' during the live demo. The sync script pushes them one at a time.",
+  "payment_partial": { "Id": "205", "SyncToken": "0", "TxnDate": "2026-12-11", "TotalAmt": 2000, "UnappliedAmt": 0,
+    "CustomerRef": { "value": "58", "name": "Desert Ridge Builders:Smith Residence – Kitchen" },
+    "PaymentMethodRef": { "value": "3", "name": "Credit Card" }, "PaymentRefNum": "ch_3QXm81Kd",
+    "Line": [ { "Amount": 2000, "LinkedTxn": [ { "TxnId": "130", "TxnType": "Invoice" } ] } ] },
+  "payment_final": { "Id": "206", "SyncToken": "0", "TxnDate": "2026-12-11", "TotalAmt": 2900, "UnappliedAmt": 0,
+    "CustomerRef": { "value": "58", "name": "Desert Ridge Builders:Smith Residence – Kitchen" },
+    "PaymentMethodRef": { "value": "5", "name": "ACH" }, "PaymentRefNum": "ACH-778120",
+    "Line": [ { "Amount": 2900, "LinkedTxn": [ { "TxnId": "130", "TxnType": "Invoice" } ] } ] },
+  "customer_update": { "Id": "12", "SyncToken": "5", "DisplayName": "Desert Ridge Builders", "CompanyName": "Desert Ridge Builders Inc.", "GivenName": "Tom", "FamilyName": "Kessler",
+    "PrimaryEmailAddr": { "Address": "ap@desertridge.example" }, "PrimaryPhone": { "FreeFormNumber": "(480) 555-0123" },
+    "BillAddr": { "Id": "31", "Line1": "34505 N Scottsdale Rd, Ste 200", "City": "Scottsdale", "CountrySubDivisionCode": "AZ", "PostalCode": "85266", "Country": "US" },
+    "SalesTermRef": { "value": "3" }, "DefaultTaxCodeRef": { "value": "2" }, "Taxable": true, "Job": false, "BillWithParent": false, "Active": true,
+    "Notes": "Production builder – 12 to 15 kitchens a year. Send invoices to AP.", "MetaData": { "LastUpdatedTime": "2026-12-11T09:40:00-07:00" } },
+  "invoice_unknown_job": { "Id": "140", "SyncToken": "0", "DocNumber": "1049", "TxnDate": "2026-12-11", "DueDate": "2026-12-26",
+    "CustomerRef": { "value": "99", "name": "Desert Ridge Builders:Garcia Remodel" }, "SalesTermRef": { "value": "2" },
+    "CustomField": [ { "DefinitionId": "1", "Name": "Invoice Type", "Type": "StringType", "StringValue": "Deposit" } ],
+    "Line": [ { "Id": "1", "LineNum": 1, "Description": "50% deposit – Garcia remodel", "Amount": 2600, "DetailType": "SalesItemLineDetail",
+      "SalesItemLineDetail": { "ItemRef": { "value": "29", "name": "Project Deposit" }, "Qty": 1, "UnitPrice": 2600, "TaxCodeRef": { "value": "NON" } } } ],
+    "TxnTaxDetail": { "TotalTax": 0 }, "TotalAmt": 2600, "Balance": 2600 }
+}

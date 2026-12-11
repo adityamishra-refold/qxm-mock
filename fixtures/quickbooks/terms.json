@@ -1,0 +1,12 @@
+{
+  "QueryResponse": {
+    "Term": [
+      { "Id": "1", "SyncToken": "0", "Name": "Due on receipt", "Active": true, "Type": "STANDARD", "DueDays": 0, "DiscountPercent": 0, "DiscountDays": 0, "MetaData": { "CreateTime": "2024-02-01T09:00:00-07:00", "LastUpdatedTime": "2024-02-01T09:00:00-07:00" } },
+      { "Id": "2", "SyncToken": "0", "Name": "Net 15", "Active": true, "Type": "STANDARD", "DueDays": 15, "DiscountPercent": 0, "DiscountDays": 0, "MetaData": { "CreateTime": "2024-02-01T09:00:00-07:00", "LastUpdatedTime": "2024-02-01T09:00:00-07:00" } },
+      { "Id": "3", "SyncToken": "1", "Name": "Net 30", "Active": true, "Type": "STANDARD", "DueDays": 30, "DiscountPercent": 0, "DiscountDays": 0, "MetaData": { "CreateTime": "2024-02-01T09:00:00-07:00", "LastUpdatedTime": "2025-06-11T10:12:00-07:00" } },
+      { "Id": "4", "SyncToken": "0", "Name": "2% 10, Net 30", "Active": true, "Type": "STANDARD", "DueDays": 30, "DiscountPercent": 2, "DiscountDays": 10, "MetaData": { "CreateTime": "2024-03-14T09:00:00-07:00", "LastUpdatedTime": "2024-03-14T09:00:00-07:00" } }
+    ],
+    "startPosition": 1, "maxResults": 4
+  },
+  "time": "2026-12-11T08:00:00.000-07:00"
+}

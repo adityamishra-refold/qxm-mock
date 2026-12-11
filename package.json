@@ -1,0 +1,16 @@
+{
+  "name": "qxm-mock-sandbox",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mock QXM Pro sandbox (API + console) for demoing a QuickBooks Online -> QXM sync via Refold",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "sync": "node scripts/qbo-sync.js --scenario all",
+    "sync:initial": "node scripts/qbo-sync.js --scenario initial",
+    "reset": "curl -s -X POST http://localhost:4010/mock/reset && echo",
+    "openapi": "curl -s http://localhost:4010/openapi.json -o openapi.json && echo written openapi.json"
+  }
+}

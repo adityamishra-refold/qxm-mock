@@ -1,0 +1,15 @@
+{
+  "TaxRates": [
+    { "Id": "3", "Name": "AZ State TPT", "RateValue": 5.6, "Active": true, "AgencyRef": { "value": "1" } },
+    { "Id": "4", "Name": "Maricopa County", "RateValue": 0.7, "Active": true, "AgencyRef": { "value": "1" } },
+    { "Id": "5", "Name": "Cave Creek City", "RateValue": 3.0, "Active": true, "AgencyRef": { "value": "2" } },
+    { "Id": "6", "Name": "Phoenix City", "RateValue": 2.3, "Active": true, "AgencyRef": { "value": "3" } }
+  ],
+  "TaxCodes": [
+    { "Id": "2", "SyncToken": "0", "Name": "Cave Creek", "Description": "AZ + Maricopa + Cave Creek", "Active": true, "Taxable": true, "TaxGroup": true,
+      "SalesTaxRateList": { "TaxRateDetail": [ { "TaxRateRef": { "value": "3" } }, { "TaxRateRef": { "value": "4" } }, { "TaxRateRef": { "value": "5" } } ] } },
+    { "Id": "3", "SyncToken": "2", "Name": "Phoenix", "Description": "AZ + Maricopa + Phoenix", "Active": true, "Taxable": true, "TaxGroup": true,
+      "SalesTaxRateList": { "TaxRateDetail": [ { "TaxRateRef": { "value": "3" } }, { "TaxRateRef": { "value": "4" } }, { "TaxRateRef": { "value": "6" } } ] } },
+    { "Id": "NON", "SyncToken": "0", "Name": "NON", "Description": "Non-taxable", "Active": true, "Taxable": false, "TaxGroup": false }
+  ]
+}

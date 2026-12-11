@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QXM Pro · Sandbox (mock)</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f5f5a'/><text x='16' y='22' font-family='Arial' font-size='15' font-weight='700' fill='white' text-anchor='middle'>Q</text></svg>">
+</head>
+<body>
+  <div class="mock-banner">
+    <strong>Mock sandbox</strong> · simulated QXM Pro environment for integration demos. Data here is fictional and lives only on this server.
+  </div>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">Q</div>
+        <div>
+          <div class="brand-name">QXM Pro</div>
+          <div class="brand-sub" id="tenant-name">Sandbox</div>
+        </div>
+      </div>
+      <nav id="nav">
+        <div class="nav-group">Operations</div>
+        <a data-view="overview" class="active"><span class="ico">◧</span>Overview</a>
+        <a data-view="jobs"><span class="ico">▦</span>Jobs board</a>
+        <a data-view="customers"><span class="ico">◉</span>Customers</a>
+        <a data-view="job-invoices"><span class="ico">▤</span>Invoices</a>
+        <a data-view="job-payments"><span class="ico">$</span>Payments</a>
+        <div class="nav-group">Catalog</div>
+        <a data-view="price-book-items"><span class="ico">◇</span>Price book</a>
+        <a data-view="suppliers"><span class="ico">⬡</span>Suppliers</a>
+        <a data-view="settings-data"><span class="ico">%</span>Terms &amp; tax</a>
+        <div class="nav-group">Integration</div>
+        <a data-view="activity"><span class="ico">⇄</span>API activity <span class="pill" id="activity-count">0</span></a>
+        <a data-view="developer"><span class="ico">⚙</span>Developer</a>
+      </nav>
+      <div class="sidebar-foot">
+        <div class="conn"><span class="dot" id="conn-dot"></span><span id="conn-text">Connecting…</span></div>
+        <div class="muted small" id="seed-info"></div>
+      </div>
+    </aside>
+
+    <main>
+      <header class="topbar">
+        <div>
+          <h1 id="view-title">Overview</h1>
+          <div class="muted small" id="view-sub"></div>
+        </div>
+        <div class="topbar-right">
+          <div class="search-wrap" id="search-wrap">
+            <input id="search" type="search" placeholder="Search…" autocomplete="off">
+          </div>
+          <div class="seg" id="source-filter">
+            <button data-src="all" class="on">All</button>
+            <button data-src="quickbooks">From QuickBooks</button>
+            <button data-src="qxm">QXM-native</button>
+          </div>
+        </div>
+      </header>
+      <section id="view"></section>
+    </main>
+  </div>
+
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <div>
+        <div class="muted small" id="drawer-kicker"></div>
+        <h2 id="drawer-title"></h2>
+      </div>
+      <button class="icon-btn" id="drawer-close" aria-label="Close">✕</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <div class="toasts" id="toasts"></div>
+  <script src="/console.js" type="module"></script>
+</body>
+</html>

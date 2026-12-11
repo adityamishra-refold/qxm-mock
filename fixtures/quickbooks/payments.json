@@ -1,0 +1,11 @@
+{
+  "QueryResponse": {
+    "Payment": [
+      { "Id": "201", "SyncToken": "0", "TxnDate": "2026-11-19", "TotalAmt": 7100, "UnappliedAmt": 0,
+        "CustomerRef": { "value": "59", "name": "Desert Ridge Builders:Kessler Spec Home – Lot 14" },
+        "PaymentMethodRef": { "value": "2", "name": "Check" }, "PaymentRefNum": "10433",
+        "Line": [ { "Amount": 7100, "LinkedTxn": [ { "TxnId": "131", "TxnType": "Invoice" } ] } ],
+        "MetaData": { "CreateTime": "2026-11-19T11:30:00-07:00", "LastUpdatedTime": "2026-11-19T11:30:00-07:00" } }
+    ]
+  }
+}
