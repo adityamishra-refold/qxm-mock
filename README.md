@@ -129,7 +129,7 @@ Serverless functions keep no memory or disk between requests, so the hosted copy
 1. `npx vercel login`, then `npx vercel link` in this folder. Create the project, for example `refold-qxm-mock`.
 2. In the Vercel dashboard, open the project, then **Storage**, then **Upstash for Redis** (free tier), and connect it. This sets `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
 3. Set these env vars for Production:
-   - `MOCK_ADMIN_TOKEN`: a long random string. It unlocks reset, failure simulation, edits and the credentials panel in the console. Without it, admin actions are disabled on the hosted copy.
+   - `MOCK_ADMIN_TOKEN`: a long random string. It unlocks reset, failure simulation and edits in the console (credentials are always shown). Without it, admin actions are disabled on the hosted copy.
    - Optional: `QXM_CLIENT_ID`, `QXM_CLIENT_SECRET`, `QXM_USERNAME`, `QXM_PASSWORD`, `QXM_API_KEY`. These replace the sandbox credentials. After changing them, reset the sandbox.
 4. `npx vercel --prod`.
 5. Run the sync against it: `node scripts/qbo-sync.js --base https://<project>.vercel.app --scenario all`.
@@ -138,7 +138,7 @@ On the hosted copy:
 
 - The QXM API (`/oauth/token`, `/api/v1/*`) works with the sandbox credentials as usual.
 - Console data views are open to anyone with the URL. The data is fictional.
-- Credentials, edits, reset and settings need the admin token. Enter it on the **Developer** page, or send it as the `X-Mock-Admin-Token` header, for example: `curl -X POST https://<project>.vercel.app/mock/reset -H "X-Mock-Admin-Token: …"`.
+- Credentials are shown on the Developer page to anyone. Edits, reset and settings need the admin token. Enter it on the **Developer** page, or send it as the `X-Mock-Admin-Token` header, for example: `curl -X POST https://<project>.vercel.app/mock/reset -H "X-Mock-Admin-Token: …"`.
 
 Locally (`npm start`), nothing changes: data lives in `data/db.json` and localhost is always admin. Set `KV_REST_API_URL` and `KV_REST_API_TOKEN` locally to run against the hosted Redis.
 

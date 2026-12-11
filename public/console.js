@@ -287,7 +287,7 @@ function renderDeveloper() {
   const unlock = i.admin
     ? (localStorage.getItem(ADMIN_KEY) ? '<p class="small muted" style="margin:12px 0 0">Admin unlocked in this browser. <a href="#" id="admin-lock">Lock</a></p>' : '')
     : `<div class="row-flex" style="margin-top:12px"><input type="password" id="admin-token" placeholder="Sandbox admin token" style="flex:1;padding:6px 8px;border-radius:6px;border:1px solid var(--line)"><button class="btn primary" id="admin-unlock">Unlock</button></div>
-       <p class="small muted" style="margin:6px 0 0">On a hosted copy, credentials, edits, reset and failure simulation need the admin token. Data views stay open.</p>`;
+       <p class="small muted" style="margin:6px 0 0">On a hosted copy, reset, failure simulation and edits need the admin token. Credentials and data views stay open.</p>`;
   const cred = (label, value) => `<div class="muted small">${label}</div><code>${esc(value)}</code><button class="btn sm" data-copy="${esc(value)}">Copy</button>`;
   const curl = `curl -s -X POST ${i.base_url}/oauth/token \\\n  -d grant_type=client_credentials \\\n  -d client_id=${c.client_id} \\\n  -d client_secret=${c.client_secret}\n\ncurl -s ${i.base_url}/api/v1/jobs?updated_since=2026-01-01T00:00:00Z \\\n  -H "Authorization: Bearer <access_token>"`;
   return `

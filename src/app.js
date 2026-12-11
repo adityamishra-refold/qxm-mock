@@ -689,7 +689,7 @@ async function route(ctx) {
       const counts = Object.fromEntries(Object.entries(OBJECTS).map(([k, def]) => [k, { total: d.collections[def.coll].length, from_quickbooks: d.collections[def.coll].filter((r) => r.source === 'quickbooks').length }]));
       return send(ctx, 200, {
         tenant: d.tenants[0], admin, admin_token_configured: !!ADMIN_TOKEN, backend: store.backend,
-        credentials: admin ? CREDENTIALS : null,
+        credentials: CREDENTIALS,
         base_url: baseUrl(req), token_url: `${baseUrl(req)}/oauth/token`,
         seeded_at: d.seeded_at, seed_mode: d.seed_mode, counts, enums: ENUMS, settings: d.settings,
       });
