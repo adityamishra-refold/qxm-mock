@@ -120,6 +120,8 @@ With Refold doing the sync, point the workflow at the mock and skip the simulato
 
 ## Hosting on Vercel (stable base URL)
 
+Live copy: https://refold-qxm-mock.vercel.app. The Vercel project is connected to this GitHub repo: a push to `main` deploys to production, and a push to any other branch gets a preview URL. Steps 1–4 below are only needed to set up a fresh copy.
+
 Refold runs in the cloud, so `localhost` is not reachable. Deploying to Vercel gives a fixed `https://<project>.vercel.app` base URL.
 
 Serverless functions keep no memory or disk between requests, so the hosted copy stores its state in **Upstash Redis**. It uses the REST API, with no SDK. Writes are serialised with a Redis lock, so parallel sync calls cannot overwrite each other. The console polls `/mock/events` every 1.5 s instead of keeping a live stream open.
