@@ -94,7 +94,55 @@ const schemas = {
   },
   PaymentTerm: { type: 'object', required: ['name'], properties: { ...common, name: str('Name'), due_days: numb('Days until due'), discount_pct: numb('Early-pay discount %'), discount_days: numb('Discount window (days)'), active: bool('Active') } },
   TaxCode: { type: 'object', required: ['code'], properties: { ...common, code: str('Short code'), name: str('Name'), rate_pct: numb('Combined rate %'), taxable: bool('Taxable'), active: bool('Active') } },
-  TimelineEntry: { type: 'object', properties: { at: str('When', { format: 'date-time' }), type: str('Entry type', { enum: ['created', 'status_change', 'invoice', 'payment', 'deposit_met', 'deposit_reversed'] }), from: nullable(str('Previous status')), to: nullable(str('New status')), message: str('Human readable'), ref: nullable(str('Related record id')) } },
+  InventoryType: {
+    type: 'object', required: ['name', 'code'], properties: {
+      ...common, code: str('Short code', { example: 'SLAB' }), name: str('Name', { example: 'Slabs' }),
+      tracking: str('slab = tracked per slab (lot, size); quantity = counted stock', { enum: ['slab', 'quantity'] }),
+      unit: str('Default unit for items of this type', { enum: ['sqft', 'lf', 'each', 'slab', 'hour'] }),
+      description: nullable(str('Description')), active: bool('Active'),
+    },
+  },
+  InventoryItem: {
+    type: 'object', required: ['name', 'inventory_type_id'], properties: {
+      ...common, sku: str('SKU'), name: str('Name'),
+      inventory_type_id: str('Inventory type'), inventory_type_external_id: str('Write-only alias: QBO Id of the item category', { writeOnly: true }),
+      unit: str('Unit of measure', { enum: ['sqft', 'lf', 'each', 'slab', 'hour'] }),
+      on_hand: numb('Quantity in stock. Receiving a purchase order adds to it.'),
+      committed: numb('Quantity allocated to jobs'),
+      available: { ...numb('on_hand - committed'), readOnly: true },
+      on_order: { ...numb('Still to arrive on sent / partially received purchase orders'), readOnly: true },
+      reorder_point: numb('Low-stock threshold for available'), unit_cost: nullable(numb('Cost per unit')),
+      preferred_supplier_id: nullable(str('Supplier id')), preferred_supplier_external_id: str('Write-only alias: QBO Vendor Id', { writeOnly: true }),
+      price_book_item_id: nullable(str('Price book item it is sold as')), price_book_item_external_id: str('Write-only alias: QBO Item Id', { writeOnly: true }),
+      location: nullable(str('Yard / rack / bay')), attributes: { type: 'object', description: 'Free-form: thickness, size, finish, lot…', additionalProperties: true },
+      last_received_at: { ...nullable(str('Last stock receipt', { format: 'date-time' })), readOnly: true }, active: bool('Active'),
+    },
+  },
+  PurchaseOrderLine: {
+    type: 'object', properties: {
+      line_no: { type: 'integer', readOnly: true },
+      inventory_item_id: nullable(str('Inventory item')), inventory_item_external_id: str('Write-only alias: QBO Item Id', { writeOnly: true }),
+      price_book_item_id: nullable(str('Price book item')), description: str('Description (defaults to the item name)'),
+      qty: numb('Quantity ordered'), qty_received: { ...numb('Quantity received so far'), readOnly: true },
+      unit: str('Unit'), rate: numb('Unit cost (defaults to the item unit_cost)'), amount: numb('qty × rate if omitted'),
+    },
+  },
+  PurchaseOrder: {
+    type: 'object', required: ['supplier_id'], properties: {
+      ...common, po_number: str('PO number (auto PO-#### if omitted)'),
+      supplier_id: str('Supplier'), supplier_external_id: str('Write-only alias: QBO Vendor Id', { writeOnly: true }),
+      job_id: nullable(str('Job this is a special order for (empty = stock order)')), job_external_id: str('Write-only alias: QBO Id of the sub-customer', { writeOnly: true }),
+      status: str('draft → sent → partially_received → received, or cancelled. Received states are computed from qty_received; sending "received" receives everything left.', { enum: ['draft', 'sent', 'partially_received', 'received', 'cancelled'] }),
+      order_date: str('Order date', { format: 'date' }), expected_date: nullable(str('Expected delivery', { format: 'date' })),
+      received_date: { ...nullable(str('Date fully received', { format: 'date' })), readOnly: true },
+      payment_term_id: nullable(str('Payment term')), payment_term_external_id: str('Write-only alias: QBO Term Id', { writeOnly: true }),
+      ship_to: nullable(str('Ship-to address')), lines: { type: 'array', items: ref('PurchaseOrderLine') },
+      subtotal: { ...numb('Sum of lines'), readOnly: true }, tax_total: numb('Tax'), total: numb('Total (subtotal + tax if omitted)'),
+      receipts: { type: 'array', readOnly: true, items: { type: 'object', properties: { received_on: str('Date', { format: 'date' }), lines: { type: 'array', items: { type: 'object', properties: { line_no: { type: 'integer' }, inventory_item_id: str('Item'), description: str('Description'), qty: numb('Quantity') } } } } } },
+      memo: nullable(str('Memo')),
+    },
+  },
+  TimelineEntry: { type: 'object', properties: { at: str('When', { format: 'date-time' }), type: str('Entry type', { enum: ['created', 'status_change', 'invoice', 'payment', 'deposit_met', 'deposit_reversed', 'material_received'] }), from: nullable(str('Previous status')), to: nullable(str('New status')), message: str('Human readable'), ref: nullable(str('Related record id')) } },
   Error: { type: 'object', properties: { error: { type: 'object', properties: { code: str('Machine code'), message: str('Message'), details: { type: 'object', nullable: true } } } } },
   UpsertResult: { type: 'object', properties: { result: str('What happened', { enum: ['created', 'updated', 'unchanged'] }), warnings: { type: 'array', items: { type: 'string' } } } },
   BulkResult: {
@@ -115,6 +163,9 @@ const OBJECTS = [
   ['job-payments', 'JobPayment', 'Job payments'],
   ['payment-terms', 'PaymentTerm', 'Payment terms'],
   ['tax-codes', 'TaxCode', 'Tax codes'],
+  ['inventory-types', 'InventoryType', 'Inventory types'],
+  ['inventory-items', 'InventoryItem', 'Inventory items'],
+  ['purchase-orders', 'PurchaseOrder', 'Purchase orders'],
 ];
 
 const errors = {
@@ -160,10 +211,25 @@ export function buildOpenApi(serverUrl) {
   paths['/api/v1/jobs/{id}/timeline'] = {
     get: { tags: ['Jobs'], summary: 'Job status history', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Timeline, oldest first', ...json({ type: 'object', properties: { job_id: { type: 'string' }, status: { type: 'string' }, deposit_paid: { type: 'boolean' }, data: { type: 'array', items: ref('TimelineEntry') } } }) }, ...errors } },
   };
+  paths['/api/v1/inventory-items'].get.parameters = [...listParams,
+    { name: 'inventory_type_id', in: 'query', schema: { type: 'string' }, description: 'Only items of this type' },
+    { name: 'low_stock', in: 'query', schema: { type: 'boolean' }, description: 'Only items whose available quantity is at or below reorder_point' }];
+  paths['/api/v1/purchase-orders'].get.parameters = [...listParams,
+    { name: 'status', in: 'query', schema: { type: 'string', enum: ['draft', 'sent', 'partially_received', 'received', 'cancelled'] } },
+    { name: 'supplier_id', in: 'query', schema: { type: 'string' } }];
+  paths['/api/v1/purchase-orders/{id}/receive'] = {
+    post: {
+      tags: ['Purchase orders'], summary: 'Receive stock on a purchase order',
+      description: 'Adds the received quantities to each inventory item\'s on_hand and updates the PO status. Send no lines to receive everything still outstanding.',
+      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+      requestBody: json({ type: 'object', properties: { received_on: str('Date', { format: 'date' }), lines: { type: 'array', items: { type: 'object', required: ['line_no'], properties: { line_no: { type: 'integer' }, qty: numb('Quantity (defaults to what is outstanding)') } } } } }),
+      responses: { 200: { description: 'Received', ...json({ type: 'object', properties: { data: ref('PurchaseOrder'), result: { type: 'string' }, receipt: { type: 'object' } } }) }, ...errors },
+    },
+  };
   paths['/api/v1/me'] = { get: { tags: ['Account'], summary: 'Who am I (use as the connector identity endpoint)', responses: { 200: { description: 'Tenant and subject', ...json({ type: 'object', properties: { tenant: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' } } }, subject: { type: 'string' }, auth: { type: 'string' } } }) }, ...errors } } };
   paths['/api/v1/webhooks'] = {
     get: { tags: ['Webhooks'], summary: 'List webhook subscriptions', responses: { 200: { description: 'Subscriptions' } } },
-    post: { tags: ['Webhooks'], summary: 'Subscribe a URL to events (e.g. job.status_changed, job.deposit_paid, customer.created, *)', requestBody: json({ type: 'object', required: ['url'], properties: { url: { type: 'string' }, events: { type: 'array', items: { type: 'string' } }, secret: { type: 'string' } } }), responses: { 201: { description: 'Created' } } },
+    post: { tags: ['Webhooks'], summary: 'Subscribe a URL to events (e.g. job.status_changed, job.deposit_paid, purchase_order.received, customer.created, *)', requestBody: json({ type: 'object', required: ['url'], properties: { url: { type: 'string' }, events: { type: 'array', items: { type: 'string' } }, secret: { type: 'string' } } }), responses: { 201: { description: 'Created' } } },
   };
   paths['/api/v1/webhooks/{id}'] = { delete: { tags: ['Webhooks'], summary: 'Delete a subscription', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 204: { description: 'Deleted' } } } };
   paths['/oauth/token'] = {

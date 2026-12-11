@@ -41,7 +41,7 @@ export function buildSeed(mode = 'seed') {
     tokens: {},
     refresh_tokens: {},
     webhooks: [],
-    counters: { cus: 110, job: 3020, pbi: 76, sup: 200, jin: 5000, jpy: 7000, pt: 10, tx: 20, whk: 1, inv_no: 1040 },
+    counters: { cus: 110, job: 3020, pbi: 76, sup: 200, jin: 5000, jpy: 7000, pt: 10, tx: 20, whk: 1, inv_no: 1040, ity: 6, itm: 822, po: 2207, po_no: 2207 },
     collections: {
       customers: [],
       jobs: [],
@@ -51,6 +51,9 @@ export function buildSeed(mode = 'seed') {
       job_payments: [],
       payment_terms: [],
       tax_codes: [],
+      inventory_types: [],
+      inventory_items: [],
+      purchase_orders: [],
     },
     timelines: {},
   };
@@ -237,6 +240,74 @@ export function buildSeed(mode = 'seed') {
   job({ id: 'job_3020', customer: 'cus_110', name: 'Lumen – Camelback Condo Kitchen', created: 6, contract: 11850,
     site: { line1: '2211 E Camelback Rd #1504', city: 'Phoenix', zip: '85016' },
     lines: [['pbi_65', 64], ['pbi_67', 64], ['pbi_70', 16], ['pbi_76', 1], ['pbi_73', 64]], notes: 'Waiting on slab selection' });
+
+  // ---- inventory: types, stock on hand, purchase orders
+  const ity = (id, code, name, tracking, unit, description) => ({ ...base(id, daysAgo(400)), code, name, tracking, unit, description, active: true });
+  c.inventory_types.push(
+    ity('ity_1', 'SLAB', 'Slabs', 'slab', 'slab', 'Full slabs, tracked per slab with lot and size'),
+    ity('ity_2', 'REMNANT', 'Remnants', 'slab', 'each', 'Offcuts kept for vanities and small tops'),
+    ity('ity_3', 'SINK', 'Sinks', 'quantity', 'each', 'Kitchen and vanity sinks'),
+    ity('ity_4', 'FIXTURE', 'Faucets & fixtures', 'quantity', 'each', 'Faucets, soap dispensers, air switches'),
+    ity('ity_5', 'SUPPLY', 'Shop supplies', 'quantity', 'each', 'Adhesives, sealers, sink clips'),
+    ity('ity_6', 'TOOL', 'Tooling', 'quantity', 'each', 'Saw blades, core bits, profile wheels'),
+  );
+  const itm = (id, type, sku, name, unit, on_hand, committed, reorder_point, unit_cost, supplier, pbiId, location, attributes, days = 200) => ({
+    ...base(id, daysAgo(days)), inventory_type_id: type, sku, name, unit, on_hand, committed, available: r2(on_hand - committed), on_order: 0,
+    reorder_point, unit_cost, preferred_supplier_id: supplier, price_book_item_id: pbiId, location, attributes, last_received_at: null, active: true });
+  const slab = (size, finish, lot) => ({ thickness: '3cm', size, finish, lot });
+  c.inventory_items.push(
+    itm('itm_801', 'ity_1', 'SLB-CAL-3CM', 'Calacatta Lusso Quartz 3cm slab', 'slab', 14, 9, 6, 2350, 'sup_197', 'pbi_62', 'Yard A · rack 1', slab('130 x 65 in', 'polished', 'CQ-24-0918')),
+    itm('itm_802', 'ity_1', 'SLB-PWH-3CM', 'Polar White Quartz 3cm slab', 'slab', 22, 6, 8, 1370, 'sup_197', 'pbi_63', 'Yard A · rack 2', slab('130 x 65 in', 'polished', 'CQ-24-1102')),
+    itm('itm_803', 'ity_1', 'SLB-ABK-3CM', 'Absolute Black Granite 3cm slab', 'slab', 5, 3, 4, 1540, 'sup_196', 'pbi_64', 'Yard B · rack 1', slab('118 x 70 in', 'honed', 'SSG-7741')),
+    itm('itm_804', 'ity_1', 'SLB-TAJ-3CM', 'Taj Mahal Quartzite 3cm slab', 'slab', 2, 2, 3, 3300, 'sup_198', 'pbi_65', 'Yard B · rack 3', slab('122 x 74 in', 'leathered', 'RR-QZ-311')),
+    itm('itm_805', 'ity_1', 'SLB-DSB-3CM', 'Desert Sand Granite 3cm slab', 'slab', 9, 4, 4, 1250, 'sup_196', 'pbi_66', 'Yard B · rack 2', slab('116 x 68 in', 'polished', 'SSG-7802')),
+    itm('itm_806', 'ity_2', 'REM-CAL-0412', 'Calacatta Lusso remnant 48 x 30', 'each', 1, 0, 0, 0, null, 'pbi_62', 'Remnant rack R2', { thickness: '3cm', size: '48 x 30 in', from_job: 'job_3010' }),
+    itm('itm_807', 'ity_2', 'REM-ABK-0415', 'Absolute Black remnant 62 x 26', 'each', 1, 1, 0, 0, null, 'pbi_64', 'Remnant rack R1', { thickness: '3cm', size: '62 x 26 in', from_job: 'job_3012' }),
+    itm('itm_808', 'ity_2', 'REM-TAJ-0420', 'Taj Mahal remnant 40 x 22', 'each', 1, 0, 0, 0, null, 'pbi_65', 'Remnant rack R3', { thickness: '3cm', size: '40 x 22 in', from_job: 'job_3009' }),
+    itm('itm_809', 'ity_2', 'REM-PWH-0422', 'Polar White remnant 70 x 25', 'each', 2, 0, 0, 0, null, 'pbi_63', 'Remnant rack R2', { thickness: '3cm', size: '70 x 25 in' }),
+    itm('itm_810', 'ity_3', 'SNK-SS-32', 'Stainless undermount sink 32" single bowl', 'each', 10, 3, 4, 210, 'sup_199', 'pbi_61', 'Warehouse · bay 4', { gauge: 16, finish: 'brushed' }),
+    itm('itm_811', 'ity_3', 'SNK-SS-3350', 'Stainless undermount sink 33" 50/50 double', 'each', 1, 1, 3, 265, 'sup_199', null, 'Warehouse · bay 4', { gauge: 16, finish: 'brushed' }),
+    itm('itm_812', 'ity_3', 'SNK-VAN-OVL', 'Vanity oval sink, white porcelain', 'each', 12, 2, 6, 48, 'sup_199', null, 'Warehouse · bay 5', { size: '17 x 14 in' }),
+    itm('itm_813', 'ity_3', 'SNK-FRM-30', 'Fireclay farmhouse sink 30"', 'each', 1, 0, 1, 610, 'sup_199', null, 'Warehouse · bay 5', { color: 'white' }),
+    itm('itm_814', 'ity_4', 'FXT-FCT-PD', 'Pull-down kitchen faucet, brushed nickel', 'each', 5, 1, 3, 145, 'sup_199', null, 'Warehouse · bay 6', {}),
+    itm('itm_815', 'ity_4', 'FXT-SOAP', 'Countertop soap dispenser', 'each', 9, 0, 4, 18, 'sup_199', null, 'Warehouse · bay 6', {}),
+    itm('itm_816', 'ity_4', 'FXT-AIRSW', 'Disposal air switch kit', 'each', 3, 0, 4, 39, 'sup_199', null, 'Warehouse · bay 6', {}),
+    itm('itm_817', 'ity_5', 'SUP-EPX-KG', 'Knife-grade epoxy, 2-part (case)', 'each', 7, 0, 4, 64, 'sup_200', null, 'Shop · cage', {}),
+    itm('itm_818', 'ity_5', 'SUP-SEAL-GAL', 'Penetrating stone sealer (gallon)', 'each', 3, 0, 4, 72, 'sup_200', 'pbi_60', 'Shop · cage', {}),
+    itm('itm_819', 'ity_5', 'SUP-CLIP-50', 'Undermount sink clips (box of 50)', 'each', 10, 0, 3, 22, 'sup_199', null, 'Shop · cage', {}),
+    itm('itm_820', 'ity_6', 'TL-BLD-14', '14" bridge saw blade', 'each', 2, 0, 2, 420, 'sup_200', null, 'Shop · tool wall', { arbor: '50 mm' }),
+    itm('itm_821', 'ity_6', 'TL-CORE-138', 'Diamond core bit 1-3/8"', 'each', 4, 0, 2, 85, 'sup_200', null, 'Shop · tool wall', {}),
+    itm('itm_822', 'ity_6', 'TL-WHL-OGEE', 'Ogee profile wheel, 3cm', 'each', 1, 0, 1, 380, 'sup_200', 'pbi_69', 'Shop · tool wall', {}),
+  );
+  const itemById = Object.fromEntries(c.inventory_items.map((i) => [i.id, i]));
+  let poNo = 2200; let poId = 2200;
+  const po = ({ supplier, job = null, status, ordered, expected = null, lines, receipts = [], memo = null }) => {
+    const poLines = lines.map(([itemId, qty, received = 0], i) => {
+      const it = itemById[itemId];
+      return { line_no: i + 1, inventory_item_id: itemId, price_book_item_id: it.price_book_item_id, description: it.name, qty, unit: it.unit, rate: it.unit_cost, amount: r2(qty * it.unit_cost), qty_received: received };
+    });
+    const total = r2(poLines.reduce((s, l) => s + l.amount, 0));
+    const recs = receipts.map(([d, lineNos]) => ({ received_on: day(d), lines: lineNos.map(([n, qty]) => ({ line_no: n, inventory_item_id: poLines[n - 1].inventory_item_id, description: poLines[n - 1].description, qty })) }));
+    for (const r of recs) for (const l of r.lines) itemById[l.inventory_item_id].last_received_at = daysAgo(receipts.find(([d]) => day(d) === r.received_on)[0]);
+    const lastAt = receipts.length ? daysAgo(Math.min(...receipts.map(([d]) => d))) : daysAgo(ordered);
+    c.purchase_orders.push({ ...base(`po_${++poId}`, daysAgo(ordered)), updated_at: lastAt, po_number: `PO-${++poNo}`, supplier_id: supplier, job_id: job,
+      status, order_date: day(ordered), expected_date: expected === null ? null : day(expected), payment_term_id: null, ship_to: 'Cave Creek Stone Co. · 6250 E Cave Creek Rd, Cave Creek AZ 85331',
+      lines: poLines, subtotal: total, tax_total: 0, total, receipts: recs, received_date: status === 'received' ? recs.at(-1).received_on : null, memo });
+  };
+  po({ supplier: 'sup_197', status: 'received', ordered: 36, expected: 30, lines: [['itm_802', 10, 10]], receipts: [[30, [[1, 10]]]], memo: 'Quarterly Polar White restock' });
+  po({ supplier: 'sup_197', job: 'job_3015', status: 'received', ordered: 19, expected: 12, lines: [['itm_801', 8, 8]], receipts: [[12, [[1, 8]]]], memo: 'Grayhawk Lot 22 – 8 slabs, hold lot CQ-24-0918' });
+  po({ supplier: 'sup_199', status: 'partially_received', ordered: 14, expected: 7, lines: [['itm_810', 6, 6], ['itm_811', 4, 0], ['itm_819', 4, 4]], receipts: [[7, [[1, 6], [3, 4]]]], memo: 'Double bowls backordered until next week' });
+  po({ supplier: 'sup_198', job: 'job_3016', status: 'sent', ordered: 5, expected: -3, lines: [['itm_804', 3]], memo: 'Studio Mesa – designer approved slabs RR-QZ-311 at the yard' });
+  po({ supplier: 'sup_196', status: 'sent', ordered: 3, expected: -6, lines: [['itm_803', 6], ['itm_805', 4]] });
+  po({ supplier: 'sup_200', status: 'draft', ordered: 1, lines: [['itm_820', 2], ['itm_821', 4], ['itm_818', 6]], memo: 'Blades are running low – confirm pricing before sending' });
+  po({ supplier: 'sup_199', status: 'cancelled', ordered: 24, expected: 17, lines: [['itm_813', 2]], memo: 'Customer switched to an undermount' });
+  for (const it of c.inventory_items) {
+    it.on_order = r2(c.purchase_orders.filter((p) => ['sent', 'partially_received'].includes(p.status)).flatMap((p) => p.lines)
+      .filter((l) => l.inventory_item_id === it.id).reduce((s, l) => s + Math.max(0, l.qty - l.qty_received), 0));
+    if (it.last_received_at) it.updated_at = it.last_received_at;
+  }
+  db.timelines.job_3015.push({ at: daysAgo(12), type: 'material_received', message: 'Material received on PO-2202: 8 × Calacatta Lusso Quartz 3cm slab', ref: 'po_2202' });
+  db.timelines.job_3015.sort((x, y) => x.at.localeCompare(y.at));
 
   db.counters.jin = Math.max(db.counters.jin, jin);
   db.counters.jpy = Math.max(db.counters.jpy, jpy);

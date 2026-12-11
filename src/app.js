@@ -27,6 +27,9 @@ export const OBJECTS = {
   'job-payments':     { coll: 'job_payments',     singular: 'job_payment',     prefix: 'jpy', search: ['reference'], required: ['job_invoice_id', 'amount'] },
   'payment-terms':    { coll: 'payment_terms',    singular: 'payment_term',    prefix: 'pt',  search: ['name'], required: ['name'] },
   'tax-codes':        { coll: 'tax_codes',        singular: 'tax_code',        prefix: 'tx',  search: ['code', 'name'], required: ['code'] },
+  'inventory-types':  { coll: 'inventory_types',  singular: 'inventory_type',  prefix: 'ity', search: ['name', 'code'], required: ['name', 'code'] },
+  'inventory-items':  { coll: 'inventory_items',  singular: 'inventory_item',  prefix: 'itm', search: ['name', 'sku', 'location'], required: ['name', 'inventory_type_id'] },
+  'purchase-orders':  { coll: 'purchase_orders',  singular: 'purchase_order',  prefix: 'po',  search: ['po_number', 'memo'], required: ['supplier_id'] },
 };
 
 export const ENUMS = {
@@ -37,6 +40,8 @@ export const ENUMS = {
   invoice_type: ['deposit', 'progress', 'final'],
   invoice_status: ['draft', 'open', 'partial', 'paid', 'void'],
   payment_method: ['check', 'card', 'ach', 'cash', 'other'],
+  inventory_tracking: ['slab', 'quantity'],
+  po_status: ['draft', 'sent', 'partially_received', 'received', 'cancelled'],
 };
 
 // field -> collection it points at. "<name>_external_id" is accepted as an alias holding the QBO id.
@@ -49,13 +54,19 @@ const REFS = {
   job_payments:     { job_invoice_id: 'job_invoices', job_id: 'jobs', customer_id: 'customers' },
   payment_terms:    {},
   tax_codes:        {},
+  inventory_types:  {},
+  inventory_items:  { inventory_type_id: 'inventory_types', preferred_supplier_id: 'suppliers', price_book_item_id: 'price_book_items' },
+  purchase_orders:  { supplier_id: 'suppliers', job_id: 'jobs', payment_term_id: 'payment_terms' },
 };
 const LINE_REFS = { price_book_item_id: 'price_book_items', tax_code_id: 'tax_codes' };
+const PO_LINE_REFS = { inventory_item_id: 'inventory_items', price_book_item_id: 'price_book_items' };
 
 const SYSTEM_FIELDS = ['id', 'tenant_id', 'created_at', 'updated_at'];
 const READ_ONLY = {
   job_invoices: ['subtotal', 'amount_paid', 'balance_due'],
   jobs: ['deposit_paid'],
+  inventory_items: ['available', 'on_order', 'last_received_at'],
+  purchase_orders: ['subtotal', 'receipts', 'received_date'],
 };
 
 class ApiError extends Error {
@@ -136,6 +147,9 @@ function labelFor(collName, r) {
     case 'job_payments': return `${money(r.amount)} payment`;
     case 'payment_terms': return r.name;
     case 'tax_codes': return `${r.code} – ${r.name}`;
+    case 'inventory_types': return r.name;
+    case 'inventory_items': return r.name;
+    case 'purchase_orders': return `${r.po_number} (${money(r.total)})`;
     default: return r.id;
   }
 }
@@ -227,7 +241,91 @@ function normalizeLines(tenantId, lines, warnings) {
   });
 }
 
-function shapeRecord(collName, tenantId, rec, input, isNew, warnings) {
+function normalizePoLines(tenantId, lines, prevLines, warnings) {
+  if (!Array.isArray(lines)) throw new ApiError(422, 'validation_error', 'lines must be an array', { field: 'lines' });
+  return lines.map((l, i) => {
+    if (!isObj(l)) throw new ApiError(422, 'validation_error', `lines[${i}] must be an object`);
+    const line = { ...l };
+    for (const [field, target] of Object.entries(PO_LINE_REFS)) {
+      const alias = field.replace(/_id$/, '_external_id');
+      if (line[alias] !== undefined) {
+        const ext = normalizeExternalId(line[alias]);
+        const found = ext && findByExternal(target, tenantId, ext);
+        if (ext && !found) warnings.push(`lines[${i}].${alias} "${ext}" not found in QXM; line kept without a link`);
+        line[field] = found ? found.id : null;
+        delete line[alias];
+      } else if (line[field]) {
+        if (!findById(target, tenantId, line[field])) throw new ApiError(422, 'reference_not_found', `lines[${i}].${field} "${line[field]}" does not exist`, { field: `lines[${i}].${field}`, object: target });
+      }
+    }
+    const item = line.inventory_item_id ? findById('inventory_items', tenantId, line.inventory_item_id) : null;
+    line.inventory_item_id = line.inventory_item_id ?? null;
+    line.price_book_item_id = line.price_book_item_id ?? item?.price_book_item_id ?? null;
+    line.line_no = i + 1;
+    line.description = line.description ?? item?.name ?? '';
+    line.qty = num(line.qty ?? 1, `lines[${i}].qty`, { min: 0 });
+    line.unit = line.unit ?? item?.unit ?? 'each';
+    line.rate = r2(num(line.rate ?? item?.unit_cost ?? 0, `lines[${i}].rate`, { min: 0 }));
+    line.amount = line.amount !== undefined && line.amount !== null ? r2(num(line.amount, `lines[${i}].amount`)) : r2(line.qty * line.rate);
+    // received quantities belong to QXM: kept from the stored line when the same item stays on it
+    const prev = prevLines?.[i];
+    line.qty_received = prev && (prev.inventory_item_id ?? null) === line.inventory_item_id ? prev.qty_received || 0 : 0;
+    return line;
+  });
+}
+
+const PO_OPEN = ['sent', 'partially_received'];
+const remaining = (l) => Math.max(0, r2(l.qty - (l.qty_received || 0)));
+
+function onOrderFor(tenantId, itemId) {
+  return r2(tenantRecords('purchase_orders', tenantId).filter((po) => PO_OPEN.includes(po.status))
+    .flatMap((po) => po.lines).filter((l) => l.inventory_item_id === itemId).reduce((s, l) => s + remaining(l), 0));
+}
+
+// Receive into stock: receive = 'all' or [{ line_no, qty }]
+function applyReceipt(rec, receive, receivedOn) {
+  if (rec.status === 'cancelled') throw new ApiError(422, 'invalid_state', `${rec.po_number} is cancelled; nothing can be received on it`);
+  const wanted = receive === 'all'
+    ? rec.lines.filter((l) => remaining(l) > 0).map((l) => ({ line_no: l.line_no, qty: remaining(l) }))
+    : receive;
+  if (!Array.isArray(wanted)) throw new ApiError(422, 'validation_error', 'lines must be an array of {line_no, qty}', { field: 'lines' });
+  const got = [];
+  for (const [i, w] of wanted.entries()) {
+    const line = rec.lines.find((l) => l.line_no === Number(w?.line_no));
+    if (!line) throw new ApiError(422, 'validation_error', `lines[${i}].line_no ${w?.line_no} is not on ${rec.po_number}`, { field: `lines[${i}].line_no` });
+    const qty = r2(num(w.qty ?? remaining(line), `lines[${i}].qty`, { min: 0 }));
+    if (!qty) continue;
+    line.qty_received = r2((line.qty_received || 0) + qty);
+    got.push({ line_no: line.line_no, inventory_item_id: line.inventory_item_id, description: line.description, qty });
+  }
+  if (!got.length) throw new ApiError(422, 'nothing_to_receive', `Nothing left to receive on ${rec.po_number}`);
+  const on = receivedOn || nowIso().slice(0, 10);
+  rec.receipts = [...(rec.receipts || []), { received_on: on, lines: got }];
+  return got;
+}
+
+// Move stock and on-order quantities after a purchase order changed (or was deleted: po = null).
+function syncPoInventory(tenantId, prev, po) {
+  const recv = (p) => {
+    const m = new Map();
+    for (const l of p?.lines || []) if (l.inventory_item_id) m.set(l.inventory_item_id, (m.get(l.inventory_item_id) || 0) + (l.qty_received || 0));
+    return m;
+  };
+  const before = recv(prev); const after = recv(po);
+  const ids = new Set([...before.keys(), ...after.keys()]);
+  for (const id of ids) {
+    const item = findById('inventory_items', tenantId, id);
+    if (!item) continue;
+    const old = stableJson(item);
+    const delta = r2((after.get(id) || 0) - (before.get(id) || 0));
+    if (delta) { item.on_hand = r2(item.on_hand + delta); item.last_received_at = nowIso(); }
+    item.available = r2(item.on_hand - (item.committed || 0));
+    item.on_order = onOrderFor(tenantId, id);
+    if (stableJson(item) !== old) { item.updated_at = nowIso(); emitChange(tenantId, 'inventory-items', 'updated', item, delta ? { rule: 'stock_received' } : {}); }
+  }
+}
+
+function shapeRecord(collName, tenantId, rec, input, isNew, warnings, existing, opts = {}) {
   switch (collName) {
     case 'customers':
       oneOf(rec.customer_type, 'customer_type', ENUMS.customer_type);
@@ -284,6 +382,58 @@ function shapeRecord(collName, tenantId, rec, input, isNew, warnings) {
       else if (isNew || 'lines' in input || 'tax_total' in input || 'tax_code_id' in input) rec.total = r2(rec.subtotal + (rec.tax_total || 0));
       rec.status ??= 'open';
       applyInvoicePayments(rec);
+      break;
+    }
+    case 'inventory_types':
+      oneOf(rec.tracking, 'tracking', ENUMS.inventory_tracking);
+      oneOf(rec.unit, 'unit', ENUMS.unit);
+      rec.tracking ??= 'quantity';
+      rec.unit ??= rec.tracking === 'slab' ? 'slab' : 'each';
+      rec.description ??= null;
+      rec.active ??= true;
+      break;
+    case 'inventory_items': {
+      oneOf(rec.unit, 'unit', ENUMS.unit);
+      const type = rec.inventory_type_id ? findById('inventory_types', tenantId, rec.inventory_type_id) : null;
+      rec.unit ??= type?.unit ?? 'each';
+      rec.on_hand = r2(num(rec.on_hand ?? 0, 'on_hand'));
+      rec.committed = r2(num(rec.committed ?? 0, 'committed', { min: 0 }));
+      rec.reorder_point = num(rec.reorder_point ?? 0, 'reorder_point', { min: 0 });
+      rec.unit_cost = rec.unit_cost === null || rec.unit_cost === undefined ? null : r2(num(rec.unit_cost, 'unit_cost', { min: 0 }));
+      rec.available = r2(rec.on_hand - rec.committed);
+      rec.on_order = onOrderFor(tenantId, rec.id);
+      rec.attributes ??= {};
+      rec.location ??= null;
+      rec.last_received_at ??= null;
+      rec.active ??= true;
+      break;
+    }
+    case 'purchase_orders': {
+      oneOf(rec.status, 'status', ENUMS.po_status);
+      rec.status ??= 'draft';
+      if (isNew && !rec.po_number) rec.po_number = store.nextNumber('po_no', 'PO-');
+      rec.order_date ??= nowIso().slice(0, 10);
+      rec.expected_date ??= null;
+      rec.job_id ??= null;
+      rec.memo ??= null;
+      rec.receipts ??= [];
+      if ('lines' in input || isNew) rec.lines = normalizePoLines(tenantId, rec.lines ?? [], existing?.lines, warnings);
+      // "status": "received" from a client means everything arrived
+      const wantsAll = input.status === 'received' && rec.lines.some((l) => remaining(l) > 0);
+      if (opts.receive || wantsAll) applyReceipt(rec, opts.receive || 'all', opts.receivedOn);
+      rec.subtotal = r2(rec.lines.reduce((s, l) => s + (l.amount || 0), 0));
+      if (input.tax_total !== undefined) rec.tax_total = r2(num(input.tax_total, 'tax_total'));
+      rec.tax_total ??= 0;
+      if (input.total !== undefined) rec.total = r2(num(input.total, 'total'));
+      else rec.total = r2(rec.subtotal + (rec.tax_total || 0));
+      if (rec.status !== 'cancelled' && rec.lines.length) {
+        const any = rec.lines.some((l) => l.qty_received > 0);
+        const all = rec.lines.every((l) => remaining(l) === 0);
+        if (all && any) rec.status = 'received';
+        else if (any) rec.status = 'partially_received';
+        else if (['received', 'partially_received'].includes(rec.status)) rec.status = 'sent';
+      }
+      rec.received_date = rec.status === 'received' ? (existing?.received_date ?? rec.receipts.at(-1)?.received_on ?? nowIso().slice(0, 10)) : null;
       break;
     }
     case 'job_payments': {
@@ -380,9 +530,20 @@ function onPaymentChanged(tenantId, invoiceIds, payment, action) {
   }
 }
 
+function onPurchaseOrderWritten(tenantId, po, prev) {
+  syncPoInventory(tenantId, prev, po);
+  const newReceipts = (po.receipts || []).slice((prev?.receipts || []).length);
+  if (!newReceipts.length) return;
+  const lines = newReceipts.flatMap((r) => r.lines);
+  const what = lines.map((l) => `${l.qty} × ${l.description}`).join(', ');
+  fireWebhooks(tenantId, 'purchase_order.received', { purchase_order_id: po.id, po_number: po.po_number, status: po.status, lines });
+  const job = po.job_id ? findById('jobs', tenantId, po.job_id) : null;
+  if (job) addTimeline(job.id, { type: 'material_received', message: `Material received on ${po.po_number}: ${what}`, ref: po.id });
+}
+
 // ---------------------------------------------------------------- generic write
 
-function writeRecord(tenantId, objKey, existing, input, { externalId } = {}) {
+function writeRecord(tenantId, objKey, existing, input, { externalId, receive, receivedOn } = {}) {
   const def = OBJECTS[objKey];
   const collName = def.coll;
   if (!isObj(input)) throw new ApiError(400, 'invalid_body', 'Request body must be a JSON object');
@@ -414,7 +575,7 @@ function writeRecord(tenantId, objKey, existing, input, { externalId } = {}) {
     if (clash && clash.id !== rec.id) throw new ApiError(409, 'duplicate_external_id', `${def.singular} with external_id ${rec.external_id} already exists (${clash.id}). Use PUT /api/v1/${objKey}/external/${rec.external_id} to update it.`, { existing_id: clash.id });
   }
 
-  shapeRecord(collName, tenantId, rec, body, isNew, warnings);
+  shapeRecord(collName, tenantId, rec, body, isNew, warnings, existing, { receive, receivedOn });
 
   const missing = def.required.filter((f) => rec[f] === undefined || rec[f] === null || rec[f] === '');
   if (missing.length) throw new ApiError(422, 'validation_error', `Missing required field(s): ${missing.join(', ')}`, { missing });
@@ -437,6 +598,7 @@ function writeRecord(tenantId, objKey, existing, input, { externalId } = {}) {
   emitChange(tenantId, objKey, isNew ? 'created' : 'updated', rec);
   if (collName === 'job_invoices') onInvoiceWritten(rec, existing);
   if (collName === 'job_payments') onPaymentChanged(tenantId, [rec.job_invoice_id, existing?.job_invoice_id], rec, isNew ? 'created' : 'updated');
+  if (collName === 'purchase_orders') onPurchaseOrderWritten(tenantId, rec, existing);
 
  
   return { record: rec, result: isNew ? 'created' : 'updated', warnings };
@@ -446,19 +608,29 @@ function deleteRecord(tenantId, objKey, rec) {
   const def = OBJECTS[objKey];
   const blockers = {
     customers: [['jobs', 'customer_id'], ['job_invoices', 'customer_id']],
-    jobs: [['job_invoices', 'job_id']],
+    jobs: [['job_invoices', 'job_id'], ['purchase_orders', 'job_id']],
     job_invoices: [['job_payments', 'job_invoice_id']],
     payment_terms: [['customers', 'payment_term_id'], ['suppliers', 'payment_term_id']],
     tax_codes: [['customers', 'tax_code_id'], ['job_invoices', 'tax_code_id']],
-    suppliers: [['price_book_items', 'preferred_supplier_id']],
+    suppliers: [['price_book_items', 'preferred_supplier_id'], ['purchase_orders', 'supplier_id'], ['inventory_items', 'preferred_supplier_id']],
+    price_book_items: [['inventory_items', 'price_book_item_id']],
+    inventory_types: [['inventory_items', 'inventory_type_id']],
   }[def.coll] || [];
   for (const [c, f] of blockers) {
     const n = tenantRecords(c, tenantId).filter((r) => r[f] === rec.id).length;
     if (n) throw new ApiError(409, 'in_use', `Cannot delete ${def.singular} ${rec.id}: ${n} ${c.replace(/_/g, ' ')} still reference it. Deactivate it instead (PATCH {"active": false}).`, { referenced_by: c, count: n });
   }
+  if (def.coll === 'inventory_items') {
+    const n = tenantRecords('purchase_orders', tenantId).filter((po) => po.lines.some((l) => l.inventory_item_id === rec.id)).length;
+    if (n) throw new ApiError(409, 'in_use', `Cannot delete inventory item ${rec.id}: it is on ${n} purchase order(s). Deactivate it instead (PATCH {"active": false}).`, { referenced_by: 'purchase_orders', count: n });
+  }
+  if (def.coll === 'purchase_orders' && rec.lines.some((l) => l.qty_received > 0)) {
+    throw new ApiError(409, 'in_use', `Cannot delete ${rec.po_number}: stock has been received on it. Cancel it instead (PATCH {"status": "cancelled"}).`);
+  }
   const list = coll(def.coll);
   list.splice(list.findIndex((r) => r.id === rec.id), 1);
   if (def.coll === 'jobs') delete db().timelines[rec.id];
+  if (def.coll === 'purchase_orders') syncPoInventory(tenantId, rec, null);
   emitChange(tenantId, objKey, 'deleted', rec);
   if (def.coll === 'job_payments') onPaymentChanged(tenantId, [rec.job_invoice_id], rec, 'deleted');
  
@@ -550,11 +722,12 @@ function listRecords(objKey, tenantId, q) {
     if (Number.isNaN(t)) throw new ApiError(400, 'invalid_parameter', 'updated_since must be an ISO-8601 timestamp', { parameter: 'updated_since' });
     rows = rows.filter((r) => Date.parse(r.updated_at) > t);
   }
-  for (const f of ['status', 'customer_id', 'job_id', 'job_invoice_id', 'source', 'category', 'invoice_type', 'customer_type']) {
+  for (const f of ['status', 'customer_id', 'job_id', 'job_invoice_id', 'source', 'category', 'invoice_type', 'customer_type', 'inventory_type_id', 'supplier_id', 'tracking']) {
     if (q[f]) rows = rows.filter((r) => String(r[f]) === q[f]);
   }
   if (q.external_id) { const e = normalizeExternalId(q.external_id); rows = rows.filter((r) => r.external_id === e); }
   if (q.active !== undefined) rows = rows.filter((r) => String(r.active) === q.active);
+  if (q.low_stock === 'true' && def.coll === 'inventory_items') rows = rows.filter((r) => r.reorder_point > 0 && r.available <= r.reorder_point);
   if (q.q) {
     const needle = q.q.toLowerCase();
     rows = rows.filter((r) => def.search.some((p) => String(getPath(r, p) ?? '').toLowerCase().includes(needle)) || (r.external_id || '').toLowerCase().includes(needle) || r.id.includes(needle));
@@ -650,11 +823,23 @@ function baseUrl(req) {
 
 // ---------------------------------------------------------------- router
 
+// Stores created before a collection existed get the baseline records for it (non-destructive;
+// saved with the next write). Lets a hosted sandbox pick up new objects without a reset.
+function backfill(d) {
+  const missing = Object.values(OBJECTS).map((def) => def.coll).filter((c) => !d.collections[c]);
+  if (!missing.length) return;
+  const seed = buildSeed(d.seed_mode === 'empty' ? 'empty' : 'seed');
+  for (const c of missing) d.collections[c] = seed.collections[c];
+  for (const [k, v] of Object.entries(seed.counters)) if (d.counters[k] === undefined) d.counters[k] = v;
+}
+
+
 async function route(ctx) {
   const { req, url } = ctx;
   const method = req.method;
   const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
   const q = Object.fromEntries(url.searchParams);
+  backfill(db());
 
   // ---- public
   if (method === 'GET' && url.pathname === '/health') return send(ctx, 200, { ok: true, service: 'qxm-mock', time: nowIso() });
@@ -811,6 +996,12 @@ async function route(ctx) {
   if (sub === 'timeline') {
     if (resource !== 'jobs' || method !== 'GET') throw new ApiError(404, 'not_found', 'Timeline is only available as GET /api/v1/jobs/{id}/timeline');
     return send(ctx, 200, { job_id: rec.id, job_name: rec.job_name, status: rec.status, deposit_paid: rec.deposit_paid, data: db().timelines[rec.id] || [] });
+  }
+  if (sub === 'receive') {
+    if (resource !== 'purchase-orders' || method !== 'POST') throw new ApiError(404, 'not_found', 'Receiving is POST /api/v1/purchase-orders/{id}/receive');
+    const b = ctx.body || {};
+    const out = writeRecord(tenantId, resource, rec, {}, { receive: b.lines ?? 'all', receivedOn: b.received_on });
+    return send(ctx, 200, { data: publicView(out.record), result: 'received', receipt: out.record.receipts.at(-1) });
   }
   if (sub) throw new ApiError(404, 'not_found', `No route for ${method} ${url.pathname}`);
 

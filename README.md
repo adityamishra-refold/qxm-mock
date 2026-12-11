@@ -43,8 +43,10 @@ GET|PUT          /api/v1/{object}/external/{qbo_id}    upsert (idempotent)
 POST             /api/v1/{object}/bulk                 initial load, up to 500, upsert on external_id
 
 {object} = customers | jobs | price-book-items | suppliers | job-invoices | job-payments | payment-terms | tax-codes
+         | inventory-types | inventory-items | purchase-orders
 
 GET    /api/v1/jobs/{id}/timeline            status history
+POST   /api/v1/purchase-orders/{id}/receive  receive stock ({"lines":[{"line_no":1,"qty":4}]}, or no body for everything outstanding)
 GET    /api/v1/me
 GET|POST /api/v1/webhooks, DELETE /api/v1/webhooks/{id}
 GET    /openapi.json, /openapi.yaml          full OpenAPI 3 spec (add ?download=1 to save it as a file; also on the console Developer page)
@@ -70,6 +72,7 @@ GET    /openapi.json, /openapi.yaml          full OpenAPI 3 spec (add ?download=
    - adds `payment`, `deposit_met` and `status_change` entries to the timeline
    - fires the `job.deposit_paid` and `job.status_changed` webhooks
 3. **Deleting a payment** can undo the deposit (a `deposit_reversed` timeline entry). Deleting records that others still reference returns `409`.
+4. **Receiving a purchase order** (`POST …/receive`, or sending `"status": "received"`) adds the quantities to each inventory item's `on_hand`, sets the PO to `partially_received` or `received`, logs a receipt, fires `purchase_order.received`, and, for a PO tied to a job, adds a `material_received` timeline entry. Inventory items carry `available` (`on_hand − committed`) and `on_order` (still to arrive on sent POs), both computed. `GET /api/v1/inventory-items?low_stock=true` lists items at or below `reorder_point`.
 
 ## QuickBooks → QXM mapping
 
@@ -84,6 +87,9 @@ The reference implementation is `src/mappings/quickbooks.js`, which you can use 
 | Customer (`Job=false`) | customer | `customer_type` inferred from the company name |
 | Customer (`Job=true`, sub-customer) | job | `ParentRef → customer_external_id`; `ShipAddr → site_address`; status is never sent (QXM owns it) |
 | Invoice | job_invoice | `CustomerRef` (the sub-customer) → `job_external_id`; custom field "Invoice Type" → `invoice_type`; custom field "Contract Value" → the job's `contract_amount` |
+| Item category (`Type=Category`) | inventory_type | not in the sync script yet |
+| Item (`Type=Inventory`) | inventory_item | `QtyOnHand → on_hand`, `PurchaseCost → unit_cost`, `ParentRef → inventory_type_external_id`; not in the sync script yet |
+| PurchaseOrder | purchase_order | `VendorRef → supplier_external_id`, `Line.ItemBasedExpenseLineDetail.ItemRef → lines[].inventory_item_external_id`, `POStatus` Open/Closed; not in the sync script yet |
 | Payment | job_payment | one per `Line.LinkedTxn` invoice; `PaymentMethodRef.name` → `method`; `PaymentRefNum` → `reference` |
 
 Sync order: terms → tax codes → vendors → items → customers → jobs → invoices → payments. Each object depends on the ones before it.
@@ -106,7 +112,7 @@ With Refold doing the sync, point the workflow at the mock and skip the simulato
 
 ### Reset between rehearsals
 
-- `POST /mock/reset` (or `POST /reset`): back to the baseline seed: a few months of QXM-native history (10 customers, 12 jobs across every stage, 12 invoices, 13 payments, 5 suppliers, 17 price book items) and nothing from QuickBooks.
+- `POST /mock/reset` (or `POST /reset`): back to the baseline seed: a few months of QXM-native history (10 customers, 12 jobs across every stage, 12 invoices, 13 payments, 5 suppliers, 17 price book items, 6 inventory types with 22 items, 7 purchase orders) and nothing from QuickBooks.
 - `POST /mock/reset {"mode":"empty"}`: wipes all data.
 - Credentials and the Refold connection survive both.
 

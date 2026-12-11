@@ -17,9 +17,10 @@ function ago(iso) {
   return `${Math.round(s / 86400)}d ago`;
 }
 
-const OBJS = ['customers', 'jobs', 'price-book-items', 'suppliers', 'job-invoices', 'job-payments', 'payment-terms', 'tax-codes'];
-const SINGULAR = { customers: 'customer', jobs: 'job', 'price-book-items': 'price book item', suppliers: 'supplier', 'job-invoices': 'invoice', 'job-payments': 'payment', 'payment-terms': 'payment term', 'tax-codes': 'tax code' };
-const PLURAL = { customers: 'customers', jobs: 'jobs', 'price-book-items': 'price book items', suppliers: 'suppliers', 'job-invoices': 'invoices', 'job-payments': 'payments', 'payment-terms': 'payment terms', 'tax-codes': 'tax codes' };
+const OBJS = ['customers', 'jobs', 'price-book-items', 'suppliers', 'job-invoices', 'job-payments', 'payment-terms', 'tax-codes', 'inventory-types', 'inventory-items', 'purchase-orders'];
+const SINGULAR = { customers: 'customer', jobs: 'job', 'price-book-items': 'price book item', suppliers: 'supplier', 'job-invoices': 'invoice', 'job-payments': 'payment', 'payment-terms': 'payment term', 'tax-codes': 'tax code', 'inventory-types': 'inventory type', 'inventory-items': 'inventory item', 'purchase-orders': 'purchase order' };
+const PLURAL = { customers: 'customers', jobs: 'jobs', 'price-book-items': 'price book items', suppliers: 'suppliers', 'job-invoices': 'invoices', 'job-payments': 'payments', 'payment-terms': 'payment terms', 'tax-codes': 'tax codes', 'inventory-types': 'inventory types', 'inventory-items': 'inventory items', 'purchase-orders': 'purchase orders' };
+const VIEW_FOR = { 'payment-terms': 'settings-data', 'tax-codes': 'settings-data', 'inventory-types': 'inventory', 'inventory-items': 'inventory' };
 const STATUSES = [
   ['quoted', 'Quoted', '#9aa3ab'],
   ['awaiting_deposit', 'Awaiting deposit', '#d48a00'],
@@ -33,7 +34,7 @@ const STATUS_LABEL = Object.fromEntries(STATUSES.map(([k, l]) => [k, l]));
 
 const state = {
   info: null, data: {}, byId: {}, view: 'overview', src: 'all', q: '',
-  logs: [], feed: [], flash: new Set(), hideReads: false, drawer: null, apiCalls: 0,
+  logs: [], feed: [], flash: new Set(), hideReads: false, drawer: null, apiCalls: 0, invType: null,
 };
 
 // ------------------------------------------------------------------ data
@@ -84,6 +85,13 @@ const customerName = (id) => rec(id)?.display_name ?? '—';
 const jobsFor = (customerId) => (state.data.jobs || []).filter((j) => j.customer_id === customerId);
 const invoicesForJob = (jobId) => (state.data['job-invoices'] || []).filter((i) => i.job_id === jobId);
 const paymentsForInvoice = (invId) => (state.data['job-payments'] || []).filter((p) => p.job_invoice_id === invId);
+const itemsOfType = (typeId) => (state.data['inventory-items'] || []).filter((i) => i.inventory_type_id === typeId);
+const posForItem = (itemId) => (state.data['purchase-orders'] || []).filter((p) => p.lines.some((l) => l.inventory_item_id === itemId));
+const posForJob = (jobId) => (state.data['purchase-orders'] || []).filter((p) => p.job_id === jobId);
+const isLow = (i) => i.reorder_point > 0 && i.available <= i.reorder_point;
+const qtyFmt = (n, unit) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit && unit !== 'each' ? ` ${unit}${unit === 'slab' && n !== 1 ? 's' : ''}` : ''}`;
+const poProgress = (p) => { const q = p.lines.reduce((s, l) => s + l.qty, 0); const r = p.lines.reduce((s, l) => s + Math.min(l.qty, l.qty_received || 0), 0); return { q, r, pct: q ? (r / q) * 100 : 0 }; };
+const recLabel = (r) => r.display_name || r.job_name || r.name || (r.invoice_number && `#${r.invoice_number}`) || r.po_number || (r.amount && money(r.amount)) || r.code || r.id;
 
 function depositInfo(job) {
   const deps = invoicesForJob(job.id).filter((i) => i.invoice_type === 'deposit' && i.status !== 'void');
@@ -99,7 +107,7 @@ const srcBadge = (r) => (r.source === 'quickbooks'
   ? `<span class="badge qbo" title="QuickBooks ${esc(r.external_id)} · SyncToken ${esc(r.external_sync_token)}">QuickBooks · ${esc(r.external_id)}</span>`
   : '<span class="badge qxm">QXM</span>');
 const statusBadge = (s) => {
-  const cls = { paid: 'good', partial: 'warn', open: 'info', draft: '', void: 'bad', quoted: '', awaiting_deposit: 'warn', ready_to_template: 'good', complete: 'good' }[s] ?? 'info';
+  const cls = { paid: 'good', partial: 'warn', open: 'info', draft: '', void: 'bad', quoted: '', awaiting_deposit: 'warn', ready_to_template: 'good', complete: 'good', sent: 'info', partially_received: 'warn', received: 'good', cancelled: 'bad' }[s] ?? 'info';
   return `<span class="badge ${cls}">${esc(STATUS_LABEL[s] ?? titleCase(s))}</span>`;
 };
 const link = (obj, id, text) => (id ? `<a href="#" data-open="${obj}:${esc(id)}">${esc(text)}</a>` : '—');
@@ -169,6 +177,35 @@ const COLUMNS = {
     ['Early-pay discount', (t) => (t.discount_pct ? `${t.discount_pct}% if paid in ${t.discount_days} days` : '—')],
     ['Source', srcBadge],
   ],
+  'inventory-items': [
+    ['Item', (i) => `<div class="cell-main">${esc(i.name)}</div><div class="cell-sub mono">${esc(i.sku || '')}</div>`],
+    ['Type', (i) => `<span class="badge">${esc(rec(i.inventory_type_id)?.name || '—')}</span>`],
+    ['Location', (i) => `<span class="small">${esc(i.location || '—')}</span>`],
+    ['On hand', (i) => qtyFmt(i.on_hand, i.unit), 'num'],
+    ['Committed', (i) => (i.committed ? qtyFmt(i.committed) : '<span class="muted">0</span>'), 'num'],
+    ['Available', (i) => `${isLow(i) ? '<span class="badge warn" title="At or below the reorder point">Low</span> ' : ''}<strong>${qtyFmt(i.available)}</strong>`, 'num'],
+    ['On order', (i) => (i.on_order ? `<span class="badge info">${qtyFmt(i.on_order)}</span>` : '<span class="muted">—</span>'), 'num'],
+    ['Unit cost', (i) => (i.unit_cost ? money(i.unit_cost) : '<span class="muted">—</span>'), 'num'],
+    ['Stock value', (i) => (i.unit_cost ? money(i.unit_cost * i.on_hand) : '<span class="muted">—</span>'), 'num'],
+    ['Source', srcBadge],
+  ],
+  'inventory-types': [
+    ['Type', (t) => `<div class="cell-main">${esc(t.name)}</div><div class="cell-sub mono">${esc(t.code)}</div>`],
+    ['Tracking', (t) => esc(t.tracking === 'slab' ? 'Per slab' : 'Quantity')],
+    ['Unit', (t) => esc(t.unit)],
+    ['Items', (t) => itemsOfType(t.id).length, 'num'],
+    ['Source', srcBadge],
+  ],
+  'purchase-orders': [
+    ['PO', (p) => `<div class="cell-main">${esc(p.po_number)}</div><div class="cell-sub">${fmtDate(p.order_date)}</div>`],
+    ['Supplier', (p) => link('suppliers', p.supplier_id, rec(p.supplier_id)?.name)],
+    ['For', (p) => (p.job_id ? link('jobs', p.job_id, rec(p.job_id)?.job_name) : '<span class="muted">Stock</span>')],
+    ['Status', (p) => statusBadge(p.status)],
+    ['Received', (p) => { const g = poProgress(p); return `<div class="progress ${g.pct >= 100 ? 'done' : ''}" style="min-width:90px"><span style="width:${g.pct}%"></span></div><div class="cell-sub">${qtyFmt(g.r)} of ${qtyFmt(g.q)}</div>`; }],
+    ['Expected', (p) => (p.status === 'received' ? `<span class="muted small">got ${fmtDate(p.received_date)}</span>` : fmtDate(p.expected_date))],
+    ['Total', (p) => money(p.total), 'num'],
+    ['Source', srcBadge],
+  ],
   'tax-codes': [
     ['Code', (t) => `<span class="mono">${esc(t.code)}</span>`],
     ['Name', (t) => esc(t.name)],
@@ -196,6 +233,8 @@ const VIEWS = {
   'job-payments': { title: 'Payments', sub: 'Payments applied to job invoices', render: () => panelTable('job-payments') },
   'price-book-items': { title: 'Price book', sub: 'Materials, fabrication, edges, cutouts and install', render: () => panelTable('price-book-items') },
   suppliers: { title: 'Suppliers', sub: 'Slab yards and fixture suppliers', render: () => panelTable('suppliers') },
+  inventory: { title: 'Inventory', sub: 'Stock by inventory type: slabs, remnants, sinks, fixtures, supplies and tooling', render: renderInventory },
+  'purchase-orders': { title: 'Purchase orders', sub: 'Orders to suppliers. Receiving a PO adds the stock to inventory.', render: renderPurchaseOrders },
   'settings-data': { title: 'Terms & tax', sub: 'Payment terms and sales tax codes', render: () => `<div class="grid">${panel('Payment terms', table('payment-terms', filtered('payment-terms')))}${panel('Tax codes', table('tax-codes', filtered('tax-codes')))}</div>` },
   activity: { title: 'API activity', sub: 'Every call made to this sandbox by Refold (or any other client)', filters: 'search', render: renderActivity },
   developer: { title: 'Developer', sub: 'Credentials, test controls and the API reference', filters: false, render: renderDeveloper },
@@ -203,6 +242,42 @@ const VIEWS = {
 
 const panel = (title, body, right = '') => `<div class="panel"><div class="panel-head"><h3>${title}</h3>${right}</div>${body}</div>`;
 const panelTable = (obj) => panel(`${filtered(obj).length} ${PLURAL[obj]}`, table(obj, filtered(obj)));
+
+function renderInventory() {
+  const types = state.data['inventory-types'] || [];
+  const allItems = state.data['inventory-items'] || [];
+  const sel = types.find((t) => t.id === state.invType) || null;
+  const card = (id, name, items, sub) => {
+    const value = items.reduce((s, i) => s + (i.unit_cost || 0) * i.on_hand, 0);
+    const low = items.filter(isLow).length;
+    return `<div class="panel kpi type-card ${(sel?.id ?? null) === id ? 'on' : ''}" data-inv-type="${id ?? ''}">
+      <div class="label">${esc(name)}</div><div class="value">${items.length}</div>
+      <div class="foot">${money(value)}${low ? ` · <span class="badge warn">${low} low</span>` : ''}</div>${sub ? `<div class="foot muted">${esc(sub)}</div>` : ''}</div>`;
+  };
+  const order = Object.fromEntries(types.map((t, n) => [t.id, n]));
+  const rows = filtered('inventory-items').filter((i) => !sel || i.inventory_type_id === sel.id)
+    .sort((a, b) => (order[a.inventory_type_id] ?? 99) - (order[b.inventory_type_id] ?? 99) || String(a.sku).localeCompare(String(b.sku)));
+  const right = sel ? `<span class="row-flex" style="gap:8px"><a href="#" data-open="inventory-types:${sel.id}" class="small">Type details</a><a href="#" data-inv-type="" class="small">Show all</a></span>` : '<span class="muted small">Pick a type above to filter</span>';
+  return `<div class="grid inv-types">${card(null, 'All inventory', allItems, `${types.length} types`)}${types.map((t) => card(t.id, t.name, itemsOfType(t.id), t.tracking === 'slab' ? 'Tracked per slab' : 'Counted stock')).join('')}</div>
+    <div style="margin-top:16px">${panel(`${rows.length} ${sel ? esc(sel.name.toLowerCase()) : 'items'}`, table('inventory-items', rows), right)}</div>
+    <div style="margin-top:16px">${panel('Inventory types', table('inventory-types', filtered('inventory-types')))}</div>`;
+}
+
+function renderPurchaseOrders() {
+  const pos = filtered('purchase-orders');
+  const open = pos.filter((p) => ['sent', 'partially_received'].includes(p.status));
+  const openValue = open.reduce((s, p) => s + p.lines.reduce((a, l) => a + Math.max(0, l.qty - (l.qty_received || 0)) * l.rate, 0), 0);
+  const late = open.filter((p) => p.expected_date && p.expected_date < new Date().toISOString().slice(0, 10));
+  const low = (state.data['inventory-items'] || []).filter(isLow);
+  const kpi = (label, value, foot) => `<div class="panel kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="foot">${foot}</div></div>`;
+  return `<div class="grid kpis">
+      ${kpi('Open purchase orders', open.length, `${money(openValue)} still to arrive`)}
+      ${kpi('Overdue', late.length, late.length ? late.map((p) => esc(p.po_number)).join(', ') : 'Nothing late')}
+      ${kpi('Drafts', pos.filter((p) => p.status === 'draft').length, 'Not sent to the supplier yet')}
+      ${kpi('Items below reorder point', low.length, low.length ? `<a href="#" data-view-link="inventory">See inventory</a>` : 'Stock is healthy')}
+    </div>
+    <div style="margin-top:16px">${panel(`${pos.length} purchase orders`, table('purchase-orders', [...pos].sort((a, b) => b.po_number.localeCompare(a.po_number))))}</div>`;
+}
 
 function renderOverview() {
   const all = OBJS.flatMap((o) => state.data[o] || []);
@@ -219,7 +294,7 @@ function renderOverview() {
   const counts = OBJS.map((o) => {
     const rows = state.data[o] || [];
     const q = rows.filter((r) => r.source === 'quickbooks').length;
-    return `<tr class="row" data-view-link="${o === 'payment-terms' || o === 'tax-codes' ? 'settings-data' : o}"><td>${titleCase(PLURAL[o])}</td><td class="num">${rows.length}</td><td class="num">${q ? `<span class="badge qbo">${q}</span>` : '<span class="muted">0</span>'}</td></tr>`;
+    return `<tr class="row" data-view-link="${VIEW_FOR[o] || o}"><td>${titleCase(PLURAL[o])}</td><td class="num">${rows.length}</td><td class="num">${q ? `<span class="badge qbo">${q}</span>` : '<span class="muted">0</span>'}</td></tr>`;
   }).join('');
   const recentCalls = state.logs.filter((l) => l.kind === 'api').slice(0, 8);
 
@@ -327,7 +402,7 @@ function renderDeveloper() {
           <button class="btn danger" data-reset="seed">Reset to baseline</button>
           <button class="btn danger" data-reset="empty">Wipe all data</button>
         </div>
-        <p class="small muted" style="margin:0">Baseline = a few months of QXM-native history (10 customers, 12 jobs across every stage), nothing from QuickBooks. Click twice to confirm.</p>
+        <p class="small muted" style="margin:0">Baseline = a few months of QXM-native history (10 customers, 12 jobs across every stage, 22 inventory items in 6 types, 7 purchase orders), nothing from QuickBooks. Click twice to confirm.</p>
       </div>`)}
       ${panel('Webhooks', `<div class="panel-body" id="webhooks"><span class="muted">Loading…</span></div>`)}
     </div>
@@ -391,6 +466,8 @@ async function openRecord(obj, id, silent = false) {
     ]);
     const inv = invoicesForJob(r.id);
     extra += `<div class="section-title">Invoices</div>${inv.length ? `<table><tbody>${inv.map((i) => `<tr class="row" data-open="job-invoices:${i.id}"><td>#${esc(i.invoice_number)}</td><td><span class="badge">${esc(titleCase(i.invoice_type))}</span></td><td>${statusBadge(i.status)}</td><td class="num">${money(i.total)}</td><td class="num muted">paid ${money(i.amount_paid)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No invoices</p>'}`;
+    const jobPos = posForJob(r.id);
+    if (jobPos.length) extra += `<div class="section-title">Purchase orders</div><table><tbody>${jobPos.map((p) => `<tr class="row" data-open="purchase-orders:${p.id}"><td>${esc(p.po_number)}</td><td>${esc(rec(p.supplier_id)?.name || '')}</td><td>${statusBadge(p.status)}</td><td class="num">${money(p.total)}</td></tr>`).join('')}</tbody></table>`;
     extra += '<div class="section-title">Timeline <span class="mono" style="text-transform:none;letter-spacing:0">GET /api/v1/jobs/' + esc(r.id) + '/timeline</span></div><div id="tl"><span class="muted small">Loading…</span></div>';
   } else if (obj === 'job-invoices') {
     title = `Invoice #${r.invoice_number}`;
@@ -405,6 +482,43 @@ async function openRecord(obj, id, silent = false) {
     extra += `<div class="section-title">Lines</div><table><thead><tr><th>#</th><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>${r.lines.map((l) => `<tr><td>${l.line_no}</td><td>${esc(l.description)}${l.price_book_item_id ? `<div class="cell-sub">${link('price-book-items', l.price_book_item_id, rec(l.price_book_item_id)?.sku || l.price_book_item_id)}</div>` : ''}</td><td class="num">${l.qty} ${esc(l.unit)}</td><td class="num">${money(l.rate)}</td><td class="num">${money(l.amount)}</td></tr>`).join('')}</tbody></table>`;
     const pays = paymentsForInvoice(r.id);
     extra += `<div class="section-title">Payments</div>${pays.length ? `<table><tbody>${pays.map((p) => `<tr class="row" data-open="job-payments:${p.id}"><td>${fmtDate(p.paid_on)}</td><td>${esc(titleCase(p.method))}</td><td class="mono">${esc(p.reference || '')}</td><td class="num">${money(p.amount)}</td><td>${srcBadge(p)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No payments yet</p>'}`;
+  } else if (obj === 'purchase-orders') {
+    title = `Purchase order ${r.po_number}`;
+    const g = poProgress(r);
+    const canReceive = !['cancelled', 'received'].includes(r.status) && g.r < g.q;
+    main = kv([
+      ['Status', statusBadge(r.status)],
+      ['Supplier', link('suppliers', r.supplier_id, rec(r.supplier_id)?.name)],
+      ['For', r.job_id ? link('jobs', r.job_id, rec(r.job_id)?.job_name) : 'Stock'],
+      ['Ordered', fmtDate(r.order_date)], ['Expected', fmtDate(r.expected_date)], ['Received', r.received_date ? fmtDate(r.received_date) : null],
+      ['Ship to', r.ship_to ? esc(r.ship_to) : null], ['Terms', r.payment_term_id ? esc(rec(r.payment_term_id)?.name) : null],
+      ['Subtotal', money(r.subtotal)], ['Tax', money(r.tax_total)], ['Total', `<strong>${money(r.total)}</strong>`], ['Memo', r.memo ? esc(r.memo) : null],
+    ]);
+    extra += `<div class="section-title">Lines</div><table><thead><tr><th>#</th><th>Item</th><th class="num">Ordered</th><th class="num">Received</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>${r.lines.map((l) => `<tr><td>${l.line_no}</td><td>${l.inventory_item_id ? link('inventory-items', l.inventory_item_id, l.description) : esc(l.description)}${l.inventory_item_id ? `<div class="cell-sub mono">${esc(rec(l.inventory_item_id)?.sku || '')}</div>` : ''}</td><td class="num">${qtyFmt(l.qty, l.unit)}</td><td class="num">${(l.qty_received || 0) >= l.qty ? '<span class="badge good">' : '<span class="badge">'}${qtyFmt(l.qty_received || 0)}</span></td><td class="num">${money(l.rate)}</td><td class="num">${money(l.amount)}</td></tr>`).join('')}</tbody></table>`;
+    if (canReceive) extra += `<div class="row-flex" style="margin-top:10px;gap:8px;align-items:center"><button class="btn primary" data-receive="${r.id}">Receive everything outstanding</button><span class="small muted">Adds ${qtyFmt(g.q - g.r)} to stock · POST /api/v1/purchase-orders/${esc(r.id)}/receive</span></div>`;
+    extra += `<div class="section-title">Receipts</div>${r.receipts?.length ? `<ul class="timeline">${[...r.receipts].reverse().map((x) => `<li class="payment"><div>${x.lines.map((l) => `${qtyFmt(l.qty)} × ${esc(l.description)}`).join('<br>')}</div><div class="tl-when">${fmtDate(x.received_on)}</div></li>`).join('')}</ul>` : '<p class="muted small">Nothing received yet</p>'}`;
+  } else if (obj === 'inventory-items') {
+    title = r.name;
+    const a = r.attributes || {};
+    main = kv([
+      ['Type', link('inventory-types', r.inventory_type_id, rec(r.inventory_type_id)?.name)], ['SKU', r.sku ? `<span class="mono">${esc(r.sku)}</span>` : null],
+      ['Location', r.location ? esc(r.location) : null],
+      ['On hand', `<strong>${qtyFmt(r.on_hand, r.unit)}</strong>`], ['Committed to jobs', qtyFmt(r.committed)],
+      ['Available', `${qtyFmt(r.available)}${isLow(r) ? ' <span class="badge warn">At or below reorder point</span>' : ''}`],
+      ['On order', r.on_order ? qtyFmt(r.on_order) : null], ['Reorder point', qtyFmt(r.reorder_point)],
+      ['Unit cost', money(r.unit_cost)], ['Stock value', money((r.unit_cost || 0) * r.on_hand)],
+      ['Preferred supplier', r.preferred_supplier_id ? link('suppliers', r.preferred_supplier_id, rec(r.preferred_supplier_id)?.name) : null],
+      ['Sold as', r.price_book_item_id ? link('price-book-items', r.price_book_item_id, rec(r.price_book_item_id)?.name) : null],
+      ['Last received', r.last_received_at ? fmtDate(r.last_received_at) : null],
+      ...Object.entries(a).map(([k, v]) => [titleCase(k), k === 'from_job' && rec(v) ? link('jobs', v, rec(v).job_name) : esc(v)]),
+    ]);
+    const pos = posForItem(r.id);
+    extra += `<div class="section-title">Purchase orders</div>${pos.length ? `<table><tbody>${pos.map((p) => { const l = p.lines.find((x) => x.inventory_item_id === r.id); return `<tr class="row" data-open="purchase-orders:${p.id}"><td>${esc(p.po_number)}</td><td>${statusBadge(p.status)}</td><td class="num">${qtyFmt(l.qty_received || 0)} / ${qtyFmt(l.qty)}</td><td class="muted small">${fmtDate(p.order_date)}</td></tr>`; }).join('')}</tbody></table>` : '<p class="muted small">Not on any purchase order</p>'}`;
+  } else if (obj === 'inventory-types') {
+    title = r.name;
+    main = kv([['Code', `<span class="mono">${esc(r.code)}</span>`], ['Tracking', r.tracking === 'slab' ? 'Per slab (lot, size, finish)' : 'Counted quantity'], ['Default unit', esc(r.unit)], ['Description', r.description ? esc(r.description) : null]]);
+    const items = itemsOfType(r.id);
+    extra += `<div class="section-title">Items</div>${items.length ? `<table><tbody>${items.map((i) => `<tr class="row" data-open="inventory-items:${i.id}"><td>${esc(i.name)}</td><td class="num">${qtyFmt(i.on_hand, i.unit)}</td><td>${isLow(i) ? '<span class="badge warn">Low</span>' : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No items</p>'}`;
   } else if (obj === 'customers') {
     title = r.display_name;
     main = kv([
@@ -420,7 +534,7 @@ async function openRecord(obj, id, silent = false) {
     title = r.name || r.display_name || (r.amount !== undefined ? `${money(r.amount)} payment` : r.code) || r.id;
     const skip = new Set(['id', 'source', 'external_id', 'external_sync_token', 'created_at', 'updated_at']);
     main = kv(Object.entries(r).filter(([k]) => !skip.has(k)).map(([k, v]) => {
-      if (k.endsWith('_id') && v && rec(v)) { const t = state.byId[v]; return [k, link(t.obj, v, t.r.name || t.r.display_name || t.r.job_name || (t.r.invoice_number && `#${t.r.invoice_number}`) || v)]; }
+      if (k.endsWith('_id') && v && rec(v)) { const t = state.byId[v]; return [k, link(t.obj, v, recLabel(t.r))]; }
       if (v && typeof v === 'object') return [k, addrHtml(v) || `<span class="mono">${esc(JSON.stringify(v))}</span>`];
       if (typeof v === 'number' && /price|cost|amount/.test(k)) return [k, money(v)];
       return [k, v === null ? null : esc(v)];
@@ -433,7 +547,7 @@ async function openRecord(obj, id, silent = false) {
   if (obj === 'jobs') {
     const tl = await api(`/api/v1/jobs/${r.id}/timeline`);
     const el = $('#tl');
-    if (el) el.innerHTML = `<ul class="timeline">${[...tl.data].reverse().map((e) => `<li class="${e.type}"><div>${esc(e.message)}${e.to && e.type === 'status_change' ? ` <span class="small muted">→ ${esc(STATUS_LABEL[e.to] || e.to)}</span>` : ''}</div><div class="tl-when">${new Date(e.at).toLocaleString()} · ${esc(e.type)}</div></li>`).join('')}</ul>`;
+    if (el) el.innerHTML = `<ul class="timeline">${[...tl.data].reverse().map((e) => `<li class="${e.type === 'material_received' ? 'payment' : e.type}"><div>${esc(e.message)}${e.to && e.type === 'status_change' ? ` <span class="small muted">→ ${esc(STATUS_LABEL[e.to] || e.to)}</span>` : ''}</div><div class="tl-when">${new Date(e.at).toLocaleString()} · ${esc(e.type)}</div></li>`).join('')}</ul>`;
   }
 }
 
@@ -572,19 +686,25 @@ function seedFeed() {
   all.sort((a, b) => (a.r.updated_at < b.r.updated_at ? 1 : -1));
   state.feed = all.slice(0, 15).map(({ o, r }) => ({
     kind: r.created_at === r.updated_at ? 'created' : 'updated',
-    html: `${titleCase(SINGULAR[o])} ${r.created_at === r.updated_at ? 'created' : 'updated'} · <a href="#" data-open="${o}:${r.id}">${esc(r.display_name || r.job_name || r.name || (r.invoice_number && `#${r.invoice_number}`) || (r.amount && money(r.amount)) || r.code || r.id)}</a> ${r.source === 'quickbooks' ? `<span class="badge qbo">${esc(r.external_id)}</span>` : '<span class="badge qxm">QXM</span>'}`,
+    html: `${titleCase(SINGULAR[o])} ${r.created_at === r.updated_at ? 'created' : 'updated'} · <a href="#" data-open="${o}:${r.id}">${esc(recLabel(r))}</a> ${r.source === 'quickbooks' ? `<span class="badge qbo">${esc(r.external_id)}</span>` : '<span class="badge qxm">QXM</span>'}`,
     at: r.updated_at,
   }));
 }
 
 document.addEventListener('click', async (ev) => {
-  const t = ev.target.closest('[data-open],[data-view],[data-view-link],[data-log],[data-copy],[data-reset],[data-del-hook],#save-settings,#clear-logs,#add-hook,#drawer-close,#drawer-backdrop,#source-filter button');
+  const t = ev.target.closest('[data-open],[data-view],[data-view-link],[data-log],[data-copy],[data-reset],[data-del-hook],[data-inv-type],[data-receive],#save-settings,#clear-logs,#add-hook,#drawer-close,#drawer-backdrop,#source-filter button');
   if (!t) return;
   if (t.matches('a')) ev.preventDefault();
   if (t.dataset.open) { const [obj, id] = t.dataset.open.split(':'); return openRecord(obj, id); }
   if (t.dataset.view) return setView(t.dataset.view);
   if (t.dataset.viewLink) return setView(t.dataset.viewLink);
   if (t.dataset.log) return openLog(t.dataset.log);
+  if (t.dataset.invType !== undefined) { state.invType = t.dataset.invType || null; return render(); }
+  if (t.dataset.receive) {
+    t.disabled = true;
+    try { const out = await api(`/api/v1/purchase-orders/${t.dataset.receive}/receive`, { method: 'POST', body: '{}' }); toast(`${esc(out.data.po_number)} received into stock`, 'QXM', 'sys'); } catch (e) { toast(esc(e.message), 'Error', 'err'); t.disabled = false; }
+    return;
+  }
   if (t.dataset.copy) { await navigator.clipboard.writeText(t.dataset.copy); t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy'; }, 1200); return; }
   if (t.dataset.reset) {
     if (!t.classList.contains('armed')) { t.classList.add('armed'); t.dataset.label = t.textContent; t.textContent = 'Click again to confirm'; setTimeout(() => { t.classList.remove('armed'); t.textContent = t.dataset.label; }, 3500); return; }
