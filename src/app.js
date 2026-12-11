@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as store from './store.js';
 import { CREDENTIALS, buildSeed } from './seed.js';
-import { buildOpenApi } from './openapi.js';
+import { buildOpenApi, toYaml } from './openapi.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -658,7 +658,15 @@ async function route(ctx) {
 
   // ---- public
   if (method === 'GET' && url.pathname === '/health') return send(ctx, 200, { ok: true, service: 'qxm-mock', time: nowIso() });
-  if (method === 'GET' && url.pathname === '/openapi.json') return send(ctx, 200, buildOpenApi(baseUrl(req)));
+  if (method === 'GET' && (url.pathname === '/openapi.json' || url.pathname === '/openapi.yaml')) {
+    const spec = buildOpenApi(baseUrl(req));
+    const yaml = url.pathname.endsWith('.yaml');
+    const headers = { 'cache-control': 'no-store' };
+    if (q.download !== undefined) headers['content-disposition'] = `attachment; filename="qxm-pro-mock-openapi.${yaml ? 'yaml' : 'json'}"`;
+    if (!yaml) return send(ctx, 200, spec, headers);
+    ctx.rawBody = `# QXM Pro mock sandbox – OpenAPI ${spec.openapi}\n${toYaml(spec)}\n`;
+    return send(ctx, 200, undefined, { ...headers, 'content-type': 'application/yaml; charset=utf-8' });
+  }
   if (method === 'POST' && url.pathname === '/oauth/token') {
     ctx.logged = true;
     return send(ctx, 200, handleToken(ctx), { 'cache-control': 'no-store' });
@@ -871,7 +879,7 @@ function logRequest(ctx, sc, started) {
   sc.events.push({ type: 'log', at: e.at, payload: summary });
 }
 
-const API_PATHS = ['/api/', '/oauth/', '/mock/', '/openapi.json', '/health', '/reset'];
+const API_PATHS = ['/api/', '/oauth/', '/mock/', '/openapi.json', '/openapi.yaml', '/health', '/reset'];
 
 export async function handle(req, res) {
   const started = Date.now();
@@ -910,5 +918,5 @@ export async function handle(req, res) {
     console.error('[store] could not save logs/events:', e.message);
   }
   res.writeHead(ctx.status, { 'content-type': 'application/json; charset=utf-8', ...ctx.headers });
-  res.end(ctx.status === 204 || ctx.responseBody === undefined ? '' : JSON.stringify(ctx.responseBody, null, 2));
+  res.end(ctx.rawBody !== undefined ? ctx.rawBody : ctx.status === 204 || ctx.responseBody === undefined ? '' : JSON.stringify(ctx.responseBody, null, 2));
 }

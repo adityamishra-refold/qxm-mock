@@ -47,7 +47,7 @@ POST             /api/v1/{object}/bulk                 initial load, up to 500, 
 GET    /api/v1/jobs/{id}/timeline            status history
 GET    /api/v1/me
 GET|POST /api/v1/webhooks, DELETE /api/v1/webhooks/{id}
-GET    /openapi.json                         full OpenAPI 3 spec (import it into the Refold connector)
+GET    /openapi.json, /openapi.yaml          full OpenAPI 3 spec (add ?download=1 to save it as a file; also on the console Developer page)
 ```
 
 - **List endpoints** accept `?updated_since=&page=&limit=` (max 200), plus `q`, `external_id`, `status`, `customer_id`, `job_id`, `source` and `sort` (default `-updated_at`). The response is `{ data, page, limit, total, has_more, next_page }`.

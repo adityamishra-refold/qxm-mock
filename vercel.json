@@ -20,6 +20,10 @@
       "destination": "/api/handler"
     },
     {
+      "source": "/openapi.yaml",
+      "destination": "/api/handler"
+    },
+    {
       "source": "/health",
       "destination": "/api/handler"
     },

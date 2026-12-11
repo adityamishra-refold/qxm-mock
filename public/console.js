@@ -303,9 +303,10 @@ function renderDeveloper() {
         ${cred('API key (X-API-Key)', c.api_key)}
         ${cred('Identity endpoint', `${i.base_url}/api/v1/me  →  tenant.id`)}
       </div>
-      <p class="small muted" style="margin:12px 0 0">Sandbox-only credentials for a fictional tenant.</p>${unlock}</div>`)}
+      <p class="small muted" style="margin:12px 0 0">Sandbox-only credentials for a fictional tenant.</p>
+      <div class="row-flex" style="margin-top:12px;gap:8px;align-items:center"><span class="small" style="font-weight:600">API spec (OpenAPI 3)</span><a class="btn sm" href="/openapi.json?download=1" download>Download JSON</a><a class="btn sm" href="/openapi.yaml?download=1" download>Download YAML</a></div>${unlock}</div>`)}
       ${panel('Try it', `<div class="panel-body"><pre class="json">${esc(curl)}</pre></div>`)}
-      ${panel('API reference', `<div class="panel-body" id="endpoints"><span class="muted">Loading…</span></div>`, `<a href="/openapi.json" target="_blank" class="small">openapi.json</a>`)}
+      ${panel('API reference', `<div class="panel-body" id="endpoints"><span class="muted">Loading…</span></div>`, `<span class="row-flex" style="gap:6px"><a href="/openapi.json" target="_blank" class="small">View</a><a class="btn sm" href="/openapi.json?download=1" download>Download JSON</a><a class="btn sm" href="/openapi.yaml?download=1" download>Download YAML</a></span>`)}
     </div>
     <div class="grid" style="align-content:start">
       ${panel('Failure simulation', `<div class="panel-body grid" style="gap:12px">

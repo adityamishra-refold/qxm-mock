@@ -194,3 +194,28 @@ export function buildOpenApi(serverUrl) {
     paths,
   };
 }
+
+// Minimal YAML emitter for the spec (JSON-compatible subset: strings are always double-quoted).
+export function toYaml(value, indent = 0) {
+  const pad = '  '.repeat(indent);
+  const key = (k) => (/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(k) && !/^(true|false|null|yes|no|on|off|y|n)$/i.test(k) ? k : JSON.stringify(k));
+  const scalar = (v) => (v === null || v === undefined ? 'null' : typeof v === 'string' ? JSON.stringify(v) : String(v));
+  const isEmpty = (v) => (Array.isArray(v) ? v.length === 0 : v && typeof v === 'object' && Object.keys(v).length === 0);
+  const inline = (v) => (Array.isArray(v) ? '[]' : '{}');
+  if (Array.isArray(value)) {
+    return value.map((v) => {
+      if (v && typeof v === 'object' && !isEmpty(v)) {
+        const body = toYaml(v, indent + 1).replace(/^\s+/, '');
+        return `${pad}- ${body}`;
+      }
+      return `${pad}- ${v && typeof v === 'object' ? inline(v) : scalar(v)}`;
+    }).join('\n');
+  }
+  return Object.entries(value).filter(([, v]) => v !== undefined).map(([k, v]) => {
+    if (v && typeof v === 'object') {
+      if (isEmpty(v)) return `${pad}${key(k)}: ${inline(v)}`;
+      return `${pad}${key(k)}:\n${toYaml(v, indent + 1)}`;
+    }
+    return `${pad}${key(k)}: ${scalar(v)}`;
+  }).join('\n');
+}
