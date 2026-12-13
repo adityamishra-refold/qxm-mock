@@ -17,7 +17,37 @@ const common = {
 const address = { type: 'object', properties: { line1: str('Street'), line2: nullable(str('Suite / unit')), city: str('City'), state: str('State code'), zip: str('ZIP'), country: str('Country code') } };
 const contact = { type: 'object', properties: { first_name: str('First name'), last_name: str('Last name'), email: str('Email'), phone: str('Phone') } };
 
+const erpRef = {
+  type: 'object', nullable: true,
+  description: 'The ERP record created for this QXM record. Written back by the integration (Refold) after it creates the record in QuickBooks; null until then.',
+  properties: { system: str('ERP', { example: 'quickbooks' }), type: nullable(str('ERP object type', { example: 'Invoice' })), id: str('ERP record id', { example: '1043' }), doc_number: nullable(str('ERP document number')), url: nullable(str('Deep link')), synced_at: str('When it was written back (defaults to now)', { format: 'date-time' }) },
+};
+
 const schemas = {
+  ErpRef: erpRef,
+  Milestone: {
+    type: 'object', required: ['name'], properties: {
+      id: str('Milestone id (keep it when sending the schedule back; leave it out to add a milestone)', { example: 'ms_14' }),
+      seq: { type: 'integer', readOnly: true }, name: str('Name', { example: 'Templating complete' }),
+      pct: nullable(numb('% of the contract total. Send pct or amount; the other is computed.')), amount: numb('Amount to bill'),
+      basis: { ...str('Which of pct / amount is fixed', { enum: ['pct', 'amount'] }), readOnly: true },
+      status: str('pending → completed (QXM: work done) → invoiced (ERP invoice created). Writing an erp_ref onto a completed milestone sets invoiced.', { enum: ['pending', 'completed', 'invoiced'] }),
+      due_date: nullable(str('Due date', { format: 'date' })), completed_at: { ...nullable(str('When it was completed', { format: 'date-time' })), readOnly: true },
+      erp_ref: ref('ErpRef'),
+    },
+  },
+  Contract: {
+    type: 'object', required: ['job_id'], properties: {
+      ...common, contract_number: str('Contract number (auto CTR-#### if omitted)'), title: str('Title (defaults to the job name)'),
+      job_id: str('Job'), job_external_id: str('Write-only alias: QBO Id of the sub-customer', { writeOnly: true }), customer_id: str('Customer (defaults to the job\'s customer)'),
+      status: str('draft → sent → signed → complete (set automatically when every milestone is done), or cancelled. Becoming signed fires contract.signed.', { enum: ['draft', 'sent', 'signed', 'complete', 'cancelled'] }),
+      signed_at: nullable(str('When it was signed', { format: 'date-time' })), signed_by: nullable(str('Who signed')),
+      tax_code_id: nullable(str('Tax code')), lines: { type: 'array', items: ref('InvoiceLine') },
+      subtotal: { ...numb('Sum of lines'), readOnly: true }, tax_total: numb('Tax'), total: numb('Total (subtotal + tax if omitted)'),
+      milestones: { type: 'array', items: ref('Milestone'), description: 'Billing schedule. Should add up to the total (a warning is returned when it does not).' },
+      erp_ref: ref('ErpRef'), memo: nullable(str('Memo')),
+    },
+  },
   Customer: {
     type: 'object', required: ['display_name'], properties: {
       ...common,
@@ -139,10 +169,10 @@ const schemas = {
       ship_to: nullable(str('Ship-to address')), lines: { type: 'array', items: ref('PurchaseOrderLine') },
       subtotal: { ...numb('Sum of lines'), readOnly: true }, tax_total: numb('Tax'), total: numb('Total (subtotal + tax if omitted)'),
       receipts: { type: 'array', readOnly: true, items: { type: 'object', properties: { received_on: str('Date', { format: 'date' }), lines: { type: 'array', items: { type: 'object', properties: { line_no: { type: 'integer' }, inventory_item_id: str('Item'), description: str('Description'), qty: numb('Quantity') } } } } } },
-      memo: nullable(str('Memo')),
+      erp_ref: ref('ErpRef'), memo: nullable(str('Memo')),
     },
   },
-  TimelineEntry: { type: 'object', properties: { at: str('When', { format: 'date-time' }), type: str('Entry type', { enum: ['created', 'status_change', 'invoice', 'payment', 'deposit_met', 'deposit_reversed', 'material_received'] }), from: nullable(str('Previous status')), to: nullable(str('New status')), message: str('Human readable'), ref: nullable(str('Related record id')) } },
+  TimelineEntry: { type: 'object', properties: { at: str('When', { format: 'date-time' }), type: str('Entry type', { enum: ['created', 'status_change', 'invoice', 'payment', 'deposit_met', 'deposit_reversed', 'material_received', 'contract_signed', 'milestone_completed'] }), from: nullable(str('Previous status')), to: nullable(str('New status')), message: str('Human readable'), ref: nullable(str('Related record id')) } },
   Error: { type: 'object', properties: { error: { type: 'object', properties: { code: str('Machine code'), message: str('Message'), details: { type: 'object', nullable: true } } } } },
   UpsertResult: { type: 'object', properties: { result: str('What happened', { enum: ['created', 'updated', 'unchanged'] }), warnings: { type: 'array', items: { type: 'string' } } } },
   BulkResult: {
@@ -166,6 +196,7 @@ const OBJECTS = [
   ['inventory-types', 'InventoryType', 'Inventory types'],
   ['inventory-items', 'InventoryItem', 'Inventory items'],
   ['purchase-orders', 'PurchaseOrder', 'Purchase orders'],
+  ['contracts', 'Contract', 'Contracts'],
 ];
 
 const errors = {
@@ -216,7 +247,29 @@ export function buildOpenApi(serverUrl) {
     { name: 'low_stock', in: 'query', schema: { type: 'boolean' }, description: 'Only items whose available quantity is at or below reorder_point' }];
   paths['/api/v1/purchase-orders'].get.parameters = [...listParams,
     { name: 'status', in: 'query', schema: { type: 'string', enum: ['draft', 'sent', 'partially_received', 'received', 'cancelled'] } },
-    { name: 'supplier_id', in: 'query', schema: { type: 'string' } }];
+    { name: 'supplier_id', in: 'query', schema: { type: 'string' } },
+    { name: 'erp_ref_missing', in: 'query', schema: { type: 'boolean' }, description: 'true = not yet created in QuickBooks' }];
+  paths['/api/v1/contracts'].get.parameters = [...listParams,
+    { name: 'status', in: 'query', schema: { type: 'string', enum: ['draft', 'sent', 'signed', 'complete', 'cancelled'] } },
+    { name: 'job_id', in: 'query', schema: { type: 'string' } },
+    { name: 'erp_ref_missing', in: 'query', schema: { type: 'boolean' }, description: 'true = not yet created in QuickBooks' },
+    { name: 'milestone_status', in: 'query', schema: { type: 'string', enum: ['pending', 'completed', 'invoiced'] }, description: 'Contracts with at least one milestone in this status (completed = ready to invoice)' }];
+  const idParam = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+  const msParam = { name: 'milestone_id', in: 'path', required: true, schema: { type: 'string' } };
+  paths['/api/v1/contracts/{id}/sign'] = {
+    post: { tags: ['Contracts'], summary: 'Sign a contract (fires contract.signed)', parameters: [idParam], requestBody: json({ type: 'object', properties: { signed_by: str('Signer name'), signed_at: str('When', { format: 'date-time' }) } }), responses: { 200: { description: 'Signed', ...json(one('Contract')) }, 409: { description: 'Already signed' }, ...errors } },
+  };
+  paths['/api/v1/contracts/{id}/milestones'] = {
+    get: { tags: ['Contracts'], summary: 'List a contract\'s milestones', parameters: [idParam], responses: { 200: { description: 'Milestones', ...json({ type: 'object', properties: { contract_id: { type: 'string' }, data: { type: 'array', items: ref('Milestone') } } }) }, ...errors } },
+  };
+  paths['/api/v1/contracts/{id}/milestones/{milestone_id}'] = {
+    parameters: [idParam, msParam],
+    get: { tags: ['Contracts'], summary: 'Get a milestone', responses: { 200: { description: 'Milestone', ...json(one('Milestone')) }, ...errors } },
+    patch: { tags: ['Contracts'], summary: 'Update a milestone, e.g. write back the QuickBooks invoice as erp_ref', description: 'Sending erp_ref on a completed milestone also sets its status to invoiced.', requestBody: json(ref('Milestone')), responses: { 200: { description: 'Updated', ...json(one('Milestone')) }, ...errors } },
+  };
+  paths['/api/v1/contracts/{id}/milestones/{milestone_id}/complete'] = {
+    post: { tags: ['Contracts'], summary: 'Complete a milestone (fires milestone.completed)', description: 'The contract must be signed. The webhook carries the milestone, its amount to invoice, the contract and its erp_ref.', parameters: [idParam, msParam], requestBody: json({ type: 'object', properties: { completed_at: str('When', { format: 'date-time' }), note: str('Note') } }), responses: { 200: { description: 'Completed', ...json({ type: 'object', properties: { data: ref('Milestone'), contract: ref('Contract'), result: { type: 'string' } } }) }, 409: { description: 'Already completed' }, 422: { description: 'Contract not signed' }, ...errors } },
+  };
   paths['/api/v1/purchase-orders/{id}/receive'] = {
     post: {
       tags: ['Purchase orders'], summary: 'Receive stock on a purchase order',
@@ -229,7 +282,7 @@ export function buildOpenApi(serverUrl) {
   paths['/api/v1/me'] = { get: { tags: ['Account'], summary: 'Who am I (use as the connector identity endpoint)', responses: { 200: { description: 'Tenant and subject', ...json({ type: 'object', properties: { tenant: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' } } }, subject: { type: 'string' }, auth: { type: 'string' } } }) }, ...errors } } };
   paths['/api/v1/webhooks'] = {
     get: { tags: ['Webhooks'], summary: 'List webhook subscriptions', responses: { 200: { description: 'Subscriptions' } } },
-    post: { tags: ['Webhooks'], summary: 'Subscribe a URL to events (e.g. job.status_changed, job.deposit_paid, purchase_order.received, customer.created, *)', requestBody: json({ type: 'object', required: ['url'], properties: { url: { type: 'string' }, events: { type: 'array', items: { type: 'string' } }, secret: { type: 'string' } } }), responses: { 201: { description: 'Created' } } },
+    post: { tags: ['Webhooks'], summary: 'Subscribe a URL to events (e.g. contract.signed, milestone.completed, purchase_order.created, purchase_order.received, job.status_changed, job.deposit_paid, customer.created, *)', requestBody: json({ type: 'object', required: ['url'], properties: { url: { type: 'string' }, events: { type: 'array', items: { type: 'string' } }, secret: { type: 'string' } } }), responses: { 201: { description: 'Created' } } },
   };
   paths['/api/v1/webhooks/{id}'] = { delete: { tags: ['Webhooks'], summary: 'Delete a subscription', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 204: { description: 'Deleted' } } } };
   paths['/oauth/token'] = {

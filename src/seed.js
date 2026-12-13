@@ -41,7 +41,7 @@ export function buildSeed(mode = 'seed') {
     tokens: {},
     refresh_tokens: {},
     webhooks: [],
-    counters: { cus: 110, job: 3020, pbi: 76, sup: 200, jin: 5000, jpy: 7000, pt: 10, tx: 20, whk: 1, inv_no: 1040, ity: 6, itm: 822, po: 2207, po_no: 2207 },
+    counters: { cus: 110, job: 3020, pbi: 76, sup: 200, jin: 5000, jpy: 7000, pt: 10, tx: 20, whk: 1, inv_no: 1040, ity: 6, itm: 822, po: 2207, po_no: 2207, ctr: 1108, ctr_no: 1108, ms: 20 },
     collections: {
       customers: [],
       jobs: [],
@@ -54,6 +54,7 @@ export function buildSeed(mode = 'seed') {
       inventory_types: [],
       inventory_items: [],
       purchase_orders: [],
+      contracts: [],
     },
     timelines: {},
   };
@@ -292,7 +293,7 @@ export function buildSeed(mode = 'seed') {
     const lastAt = receipts.length ? daysAgo(Math.min(...receipts.map(([d]) => d))) : daysAgo(ordered);
     c.purchase_orders.push({ ...base(`po_${++poId}`, daysAgo(ordered)), updated_at: lastAt, po_number: `PO-${++poNo}`, supplier_id: supplier, job_id: job,
       status, order_date: day(ordered), expected_date: expected === null ? null : day(expected), payment_term_id: null, ship_to: 'Cave Creek Stone Co. · 6250 E Cave Creek Rd, Cave Creek AZ 85331',
-      lines: poLines, subtotal: total, tax_total: 0, total, receipts: recs, received_date: status === 'received' ? recs.at(-1).received_on : null, memo });
+      lines: poLines, subtotal: total, tax_total: 0, total, receipts: recs, received_date: status === 'received' ? recs.at(-1).received_on : null, erp_ref: null, memo });
   };
   po({ supplier: 'sup_197', status: 'received', ordered: 36, expected: 30, lines: [['itm_802', 10, 10]], receipts: [[30, [[1, 10]]]], memo: 'Quarterly Polar White restock' });
   po({ supplier: 'sup_197', job: 'job_3015', status: 'received', ordered: 19, expected: 12, lines: [['itm_801', 8, 8]], receipts: [[12, [[1, 8]]]], memo: 'Grayhawk Lot 22 – 8 slabs, hold lot CQ-24-0918' });
@@ -306,6 +307,52 @@ export function buildSeed(mode = 'seed') {
       .filter((l) => l.inventory_item_id === it.id).reduce((s, l) => s + Math.max(0, l.qty - l.qty_received), 0));
     if (it.last_received_at) it.updated_at = it.last_received_at;
   }
+  // ---- contracts with milestone schedules (QXM → QuickBooks). erp_ref = the QBO record Refold created.
+  const qbo = (type, id, d, doc = null) => ({ system: 'quickbooks', type, id: String(id), doc_number: doc, url: null, synced_at: daysAgo(d, -1) });
+  for (const [poId, qboId, d] of [['po_2201', 871, 36], ['po_2202', 884, 19], ['po_2203', 902, 14]]) {
+    const p = c.purchase_orders.find((x) => x.id === poId);
+    p.erp_ref = qbo('PurchaseOrder', qboId, d, p.po_number);
+  }
+  let ctrNo = 1100; let ctrId = 1100; let msId = 0; let qboInv = 3300;
+  const contract = ({ jobId, status, created, signed = null, schedule, estimate = null, memo = null }) => {
+    const j = c.jobs.find((x) => x.id === jobId);
+    const cu = c.customers.find((x) => x.id === j.customer_id);
+    const lines = j.estimate_lines.map((l) => ({ ...l }));
+    const sum = r2(lines.reduce((a, l) => a + l.amount, 0));
+    const diff = r2(j.contract_amount - sum);
+    if (Math.abs(diff) > 0.004) lines.push({ line_no: lines.length + 1, price_book_item_id: null, description: diff < 0 ? 'Package pricing adjustment' : 'Site access & handling', qty: 1, unit: 'each', rate: diff, amount: diff });
+    const total = j.contract_amount;
+    const stamps = [daysAgo(created)];
+    const id = `ctr_${++ctrId}`; const number = `CTR-${++ctrNo}`;
+    const milestones = schedule.map(([name, pct, st, d], i) => {
+      const done = st !== 'pending';
+      if (done) stamps.push(daysAgo(d));
+      const ref = st === 'invoiced' ? qbo('Invoice', ++qboInv, d) : null;
+      if (ref) stamps.push(ref.synced_at);
+      return { id: `ms_${++msId}`, seq: i + 1, name, basis: 'pct', pct, amount: r2(total * pct / 100), status: st, due_date: null, completed_at: done ? daysAgo(d) : null, erp_ref: ref };
+    });
+    const signer = signed !== null ? [cu.contact.first_name, cu.contact.last_name].join(' ') : null;
+    const erp = estimate ? qbo('Estimate', estimate, signed ?? created, number) : null;
+    if (signed !== null) stamps.push(daysAgo(signed));
+    if (erp) stamps.push(erp.synced_at);
+    c.contracts.push({ ...base(id, daysAgo(created)), updated_at: stamps.sort().at(-1), contract_number: number, job_id: jobId, customer_id: j.customer_id, title: j.job_name,
+      status, signed_at: signed !== null ? daysAgo(signed) : null, signed_by: signer, tax_code_id: null, lines, subtotal: total, tax_total: 0, total, milestones, erp_ref: erp, memo });
+    const tl = db.timelines[jobId];
+    if (signed !== null) tl.push({ at: daysAgo(signed), type: 'contract_signed', message: `Contract ${number} signed by ${signer} for $${total.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, ref: id });
+    for (const m of milestones) if (m.completed_at) tl.push({ at: m.completed_at, type: 'milestone_completed', message: `Milestone "${m.name}" completed on ${number}: $${m.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} ready to invoice`, ref: id });
+    tl.sort((x, y) => x.at.localeCompare(y.at));
+  };
+  const two = (dep, depAt, inst, instAt) => [['Deposit on signing', 50, dep, depAt], ['Install complete', 50, inst, instAt]];
+  const three = (dep, depAt, tmpl, tmplAt, inst, instAt) => [['Deposit on signing', 50, dep, depAt], ['Templating complete', 25, tmpl, tmplAt], ['Install complete', 25, inst, instAt]];
+  contract({ jobId: 'job_3009', status: 'complete', created: 150, signed: 148, estimate: 1201, schedule: two('invoiced', 148, 'invoiced', 108) });
+  contract({ jobId: 'job_3010', status: 'complete', created: 118, signed: 117, estimate: 1208, schedule: three('invoiced', 117, 'invoiced', 101, 'invoiced', 78), memo: 'Builder draw schedule' });
+  contract({ jobId: 'job_3012', status: 'signed', created: 70, signed: 69, estimate: 1215, schedule: two('invoiced', 69, 'pending') });
+  contract({ jobId: 'job_3015', status: 'signed', created: 22, signed: 21, estimate: 1222, schedule: three('invoiced', 21, 'completed', 3, 'pending'), memo: 'Templating milestone done – not yet invoiced in QuickBooks' });
+  contract({ jobId: 'job_3016', status: 'signed', created: 15, signed: 14, estimate: 1226, schedule: two('invoiced', 14, 'pending') });
+  contract({ jobId: 'job_3017', status: 'signed', created: 10, signed: 9, schedule: two('completed', 9, 'pending'), memo: 'Signed – not pushed to QuickBooks yet' });
+  contract({ jobId: 'job_3018', status: 'sent', created: 3, schedule: two('pending', null, 'pending'), memo: 'Sent for e-signature' });
+  contract({ jobId: 'job_3020', status: 'draft', created: 6, schedule: three('pending', null, 'pending', null, 'pending'), memo: 'Waiting on slab selection before sending' });
+
   db.timelines.job_3015.push({ at: daysAgo(12), type: 'material_received', message: 'Material received on PO-2202: 8 × Calacatta Lusso Quartz 3cm slab', ref: 'po_2202' });
   db.timelines.job_3015.sort((x, y) => x.at.localeCompare(y.at));
 

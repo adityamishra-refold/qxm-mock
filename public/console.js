@@ -17,9 +17,9 @@ function ago(iso) {
   return `${Math.round(s / 86400)}d ago`;
 }
 
-const OBJS = ['customers', 'jobs', 'price-book-items', 'suppliers', 'job-invoices', 'job-payments', 'payment-terms', 'tax-codes', 'inventory-types', 'inventory-items', 'purchase-orders'];
-const SINGULAR = { customers: 'customer', jobs: 'job', 'price-book-items': 'price book item', suppliers: 'supplier', 'job-invoices': 'invoice', 'job-payments': 'payment', 'payment-terms': 'payment term', 'tax-codes': 'tax code', 'inventory-types': 'inventory type', 'inventory-items': 'inventory item', 'purchase-orders': 'purchase order' };
-const PLURAL = { customers: 'customers', jobs: 'jobs', 'price-book-items': 'price book items', suppliers: 'suppliers', 'job-invoices': 'invoices', 'job-payments': 'payments', 'payment-terms': 'payment terms', 'tax-codes': 'tax codes', 'inventory-types': 'inventory types', 'inventory-items': 'inventory items', 'purchase-orders': 'purchase orders' };
+const OBJS = ['customers', 'jobs', 'price-book-items', 'suppliers', 'job-invoices', 'job-payments', 'payment-terms', 'tax-codes', 'inventory-types', 'inventory-items', 'purchase-orders', 'contracts'];
+const SINGULAR = { customers: 'customer', jobs: 'job', 'price-book-items': 'price book item', suppliers: 'supplier', 'job-invoices': 'invoice', 'job-payments': 'payment', 'payment-terms': 'payment term', 'tax-codes': 'tax code', 'inventory-types': 'inventory type', 'inventory-items': 'inventory item', 'purchase-orders': 'purchase order', contracts: 'contract' };
+const PLURAL = { customers: 'customers', jobs: 'jobs', 'price-book-items': 'price book items', suppliers: 'suppliers', 'job-invoices': 'invoices', 'job-payments': 'payments', 'payment-terms': 'payment terms', 'tax-codes': 'tax codes', 'inventory-types': 'inventory types', 'inventory-items': 'inventory items', 'purchase-orders': 'purchase orders', contracts: 'contracts' };
 const VIEW_FOR = { 'payment-terms': 'settings-data', 'tax-codes': 'settings-data', 'inventory-types': 'inventory', 'inventory-items': 'inventory' };
 const STATUSES = [
   ['quoted', 'Quoted', '#9aa3ab'],
@@ -88,10 +88,26 @@ const paymentsForInvoice = (invId) => (state.data['job-payments'] || []).filter(
 const itemsOfType = (typeId) => (state.data['inventory-items'] || []).filter((i) => i.inventory_type_id === typeId);
 const posForItem = (itemId) => (state.data['purchase-orders'] || []).filter((p) => p.lines.some((l) => l.inventory_item_id === itemId));
 const posForJob = (jobId) => (state.data['purchase-orders'] || []).filter((p) => p.job_id === jobId);
+const contractsForJob = (jobId) => (state.data.contracts || []).filter((c) => c.job_id === jobId);
+const isSigned = (c) => ['signed', 'complete'].includes(c.status);
+const erpBadge = (r, missing = 'Not in QuickBooks') => (r.erp_ref
+  ? `<span class="badge qbo" title="${esc(`${r.erp_ref.system} ${r.erp_ref.type || ''} Id ${r.erp_ref.id}${r.erp_ref.doc_number ? ` · doc ${r.erp_ref.doc_number}` : ''} · written back ${new Date(r.erp_ref.synced_at).toLocaleString()}`)}">QB ${esc(r.erp_ref.type || '')} ${esc(r.erp_ref.id)}</span>`
+  : missing ? `<span class="badge warn">${esc(missing)}</span>` : '<span class="muted small">—</span>');
+const MS_LABEL = { pending: 'Pending', completed: 'Completed · to invoice', invoiced: 'Invoiced' };
+function milestoneTable(c) {
+  if (!c.milestones?.length) return '<p class="muted small">No milestone schedule</p>';
+  return `<table><thead><tr><th>Milestone</th><th class="num">Share</th><th class="num">Amount</th><th>Status</th><th>QuickBooks</th><th></th></tr></thead><tbody>${c.milestones.map((m) => `<tr>
+    <td><div class="cell-main">${esc(m.name)}</div>${m.completed_at ? `<div class="cell-sub">done ${fmtDate(m.completed_at)}</div>` : ''}</td>
+    <td class="num">${m.pct != null ? `${m.pct}%` : '—'}</td><td class="num">${money(m.amount)}</td>
+    <td><span class="badge ${m.status === 'invoiced' ? 'good' : m.status === 'completed' ? 'warn' : ''}">${MS_LABEL[m.status]}</span></td>
+    <td>${m.status === 'pending' ? '<span class="muted small">—</span>' : erpBadge(m, 'Invoice not created')}</td>
+    <td class="num">${m.status === 'pending' && isSigned(c) ? `<button class="btn sm" data-complete="${c.id}:${m.id}">Complete</button>` : ''}</td></tr>`).join('')}</tbody></table>`;
+}
+const msProgress = (c) => { const n = c.milestones?.length || 0; const d = (c.milestones || []).filter((m) => m.status !== 'pending').length; return { n, d, pct: n ? (d / n) * 100 : 0 }; };
 const isLow = (i) => i.reorder_point > 0 && i.available <= i.reorder_point;
 const qtyFmt = (n, unit) => `${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}${unit && unit !== 'each' ? ` ${unit}${unit === 'slab' && n !== 1 ? 's' : ''}` : ''}`;
 const poProgress = (p) => { const q = p.lines.reduce((s, l) => s + l.qty, 0); const r = p.lines.reduce((s, l) => s + Math.min(l.qty, l.qty_received || 0), 0); return { q, r, pct: q ? (r / q) * 100 : 0 }; };
-const recLabel = (r) => r.display_name || r.job_name || r.name || (r.invoice_number && `#${r.invoice_number}`) || r.po_number || (r.amount && money(r.amount)) || r.code || r.id;
+const recLabel = (r) => r.display_name || r.job_name || r.name || (r.invoice_number && `#${r.invoice_number}`) || r.po_number || r.contract_number || (r.amount && money(r.amount)) || r.code || r.id;
 
 function depositInfo(job) {
   const deps = invoicesForJob(job.id).filter((i) => i.invoice_type === 'deposit' && i.status !== 'void');
@@ -107,7 +123,7 @@ const srcBadge = (r) => (r.source === 'quickbooks'
   ? `<span class="badge qbo" title="QuickBooks ${esc(r.external_id)} · SyncToken ${esc(r.external_sync_token)}">QuickBooks · ${esc(r.external_id)}</span>`
   : '<span class="badge qxm">QXM</span>');
 const statusBadge = (s) => {
-  const cls = { paid: 'good', partial: 'warn', open: 'info', draft: '', void: 'bad', quoted: '', awaiting_deposit: 'warn', ready_to_template: 'good', complete: 'good', sent: 'info', partially_received: 'warn', received: 'good', cancelled: 'bad' }[s] ?? 'info';
+  const cls = { paid: 'good', partial: 'warn', open: 'info', draft: '', void: 'bad', quoted: '', awaiting_deposit: 'warn', ready_to_template: 'good', complete: 'good', sent: 'info', partially_received: 'warn', received: 'good', cancelled: 'bad', signed: 'good' }[s] ?? 'info';
   return `<span class="badge ${cls}">${esc(STATUS_LABEL[s] ?? titleCase(s))}</span>`;
 };
 const link = (obj, id, text) => (id ? `<a href="#" data-open="${obj}:${esc(id)}">${esc(text)}</a>` : '—');
@@ -204,7 +220,15 @@ const COLUMNS = {
     ['Received', (p) => { const g = poProgress(p); return `<div class="progress ${g.pct >= 100 ? 'done' : ''}" style="min-width:90px"><span style="width:${g.pct}%"></span></div><div class="cell-sub">${qtyFmt(g.r)} of ${qtyFmt(g.q)}</div>`; }],
     ['Expected', (p) => (p.status === 'received' ? `<span class="muted small">got ${fmtDate(p.received_date)}</span>` : fmtDate(p.expected_date))],
     ['Total', (p) => money(p.total), 'num'],
-    ['Source', srcBadge],
+    ['QuickBooks', (p) => (p.status === 'draft' || p.status === 'cancelled' ? erpBadge(p, '') : erpBadge(p, 'Not pushed'))],
+  ],
+  contracts: [
+    ['Contract', (c) => `<div class="cell-main">${esc(c.contract_number)}</div><div class="cell-sub">${c.signed_at ? `signed ${fmtDate(c.signed_at)}` : fmtDate(c.created_at)}</div>`],
+    ['Job', (c) => `${link('jobs', c.job_id, rec(c.job_id)?.job_name)}<div class="cell-sub">${esc(customerName(c.customer_id))}</div>`],
+    ['Status', (c) => statusBadge(c.status)],
+    ['Milestones', (c) => { const g = msProgress(c); const toInv = (c.milestones || []).filter((m) => m.status === 'completed').length; return `<div class="progress ${g.pct >= 100 ? 'done' : ''}" style="min-width:90px"><span style="width:${g.pct}%"></span></div><div class="cell-sub">${g.d} of ${g.n} done${toInv ? ` · <span class="badge warn">${toInv} to invoice</span>` : ''}</div>`; }],
+    ['Total', (c) => money(c.total), 'num'],
+    ['QuickBooks', (c) => (isSigned(c) ? erpBadge(c, 'Not pushed') : erpBadge(c, ''))],
   ],
   'tax-codes': [
     ['Code', (t) => `<span class="mono">${esc(t.code)}</span>`],
@@ -227,6 +251,7 @@ function table(obj, rows, { compact = false } = {}) {
 
 const VIEWS = {
   overview: { title: 'Overview', sub: 'What the QuickBooks sync has brought into QXM, live', filters: false, render: renderOverview },
+  contracts: { title: 'Contracts', sub: 'Signed contracts and milestone schedules. Signing and completing milestones trigger the QuickBooks workflows.', render: renderContracts },
   jobs: { title: 'Jobs board', sub: 'Production pipeline. Jobs move to Ready to template when their deposit clears.', render: renderBoard },
   customers: { title: 'Customers', sub: 'Builders, homeowners, designers and dealers', render: () => panelTable('customers') },
   'job-invoices': { title: 'Invoices', sub: 'Deposit, progress and final invoices per job', render: () => panelTable('job-invoices') },
@@ -261,6 +286,23 @@ function renderInventory() {
   return `<div class="grid inv-types">${card(null, 'All inventory', allItems, `${types.length} types`)}${types.map((t) => card(t.id, t.name, itemsOfType(t.id), t.tracking === 'slab' ? 'Tracked per slab' : 'Counted stock')).join('')}</div>
     <div style="margin-top:16px">${panel(`${rows.length} ${sel ? esc(sel.name.toLowerCase()) : 'items'}`, table('inventory-items', rows), right)}</div>
     <div style="margin-top:16px">${panel('Inventory types', table('inventory-types', filtered('inventory-types')))}</div>`;
+}
+
+function renderContracts() {
+  const all = state.data.contracts || [];
+  const rows = [...filtered('contracts')].sort((a, b) => b.contract_number.localeCompare(a.contract_number));
+  const awaitingSig = all.filter((c) => c.status === 'sent');
+  const notPushed = all.filter((c) => isSigned(c) && !c.erp_ref);
+  const toInvoice = all.flatMap((c) => (c.milestones || []).filter((m) => m.status === 'completed'));
+  const signedValue = all.filter(isSigned).reduce((s, c) => s + c.total, 0);
+  const kpi = (label, value, foot) => `<div class="panel kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="foot">${foot}</div></div>`;
+  return `<div class="grid kpis">
+      ${kpi('Signed contract value', money(signedValue), `${all.filter(isSigned).length} signed contracts`)}
+      ${kpi('Awaiting signature', awaitingSig.length, awaitingSig.length ? awaitingSig.map((c) => esc(c.contract_number)).join(', ') : 'None out for signature')}
+      ${kpi('Signed, not in QuickBooks', notPushed.length, notPushed.length ? 'Waiting for contract.signed sync' : 'All pushed')}
+      ${kpi('Milestones to invoice', toInvoice.length, toInvoice.length ? `${money(toInvoice.reduce((s, m) => s + m.amount, 0))} completed, no QB invoice yet` : 'Nothing waiting')}
+    </div>
+    <div style="margin-top:16px">${panel(`${rows.length} contracts`, table('contracts', rows))}</div>`;
 }
 
 function renderPurchaseOrders() {
@@ -402,7 +444,7 @@ function renderDeveloper() {
           <button class="btn danger" data-reset="seed">Reset to baseline</button>
           <button class="btn danger" data-reset="empty">Wipe all data</button>
         </div>
-        <p class="small muted" style="margin:0">Baseline = a few months of QXM-native history (10 customers, 12 jobs across every stage, 22 inventory items in 6 types, 7 purchase orders), nothing from QuickBooks. Click twice to confirm.</p>
+        <p class="small muted" style="margin:0">Baseline = a few months of QXM-native history (10 customers, 12 jobs across every stage, 8 contracts with milestone schedules, 22 inventory items in 6 types, 7 purchase orders), nothing from QuickBooks. Click twice to confirm.</p>
       </div>`)}
       ${panel('Webhooks', `<div class="panel-body" id="webhooks"><span class="muted">Loading…</span></div>`)}
     </div>
@@ -466,6 +508,7 @@ async function openRecord(obj, id, silent = false) {
     ]);
     const inv = invoicesForJob(r.id);
     extra += `<div class="section-title">Invoices</div>${inv.length ? `<table><tbody>${inv.map((i) => `<tr class="row" data-open="job-invoices:${i.id}"><td>#${esc(i.invoice_number)}</td><td><span class="badge">${esc(titleCase(i.invoice_type))}</span></td><td>${statusBadge(i.status)}</td><td class="num">${money(i.total)}</td><td class="num muted">paid ${money(i.amount_paid)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted small">No invoices</p>'}`;
+    for (const c of contractsForJob(r.id)) extra += `<div class="section-title">Contract <a href="#" data-open="contracts:${c.id}" style="text-transform:none;letter-spacing:0">${esc(c.contract_number)}</a> · ${statusBadge(c.status)} ${erpBadge(c, isSigned(c) ? 'Not pushed' : '')}</div>${milestoneTable(c)}`;
     const jobPos = posForJob(r.id);
     if (jobPos.length) extra += `<div class="section-title">Purchase orders</div><table><tbody>${jobPos.map((p) => `<tr class="row" data-open="purchase-orders:${p.id}"><td>${esc(p.po_number)}</td><td>${esc(rec(p.supplier_id)?.name || '')}</td><td>${statusBadge(p.status)}</td><td class="num">${money(p.total)}</td></tr>`).join('')}</tbody></table>`;
     extra += '<div class="section-title">Timeline <span class="mono" style="text-transform:none;letter-spacing:0">GET /api/v1/jobs/' + esc(r.id) + '/timeline</span></div><div id="tl"><span class="muted small">Loading…</span></div>';
@@ -492,11 +535,25 @@ async function openRecord(obj, id, silent = false) {
       ['For', r.job_id ? link('jobs', r.job_id, rec(r.job_id)?.job_name) : 'Stock'],
       ['Ordered', fmtDate(r.order_date)], ['Expected', fmtDate(r.expected_date)], ['Received', r.received_date ? fmtDate(r.received_date) : null],
       ['Ship to', r.ship_to ? esc(r.ship_to) : null], ['Terms', r.payment_term_id ? esc(rec(r.payment_term_id)?.name) : null],
-      ['Subtotal', money(r.subtotal)], ['Tax', money(r.tax_total)], ['Total', `<strong>${money(r.total)}</strong>`], ['Memo', r.memo ? esc(r.memo) : null],
+      ['Subtotal', money(r.subtotal)], ['Tax', money(r.tax_total)], ['Total', `<strong>${money(r.total)}</strong>`],
+      ['QuickBooks', ['draft', 'cancelled'].includes(r.status) ? erpBadge(r, '') : erpBadge(r, 'Not pushed yet')], ['Memo', r.memo ? esc(r.memo) : null],
     ]);
     extra += `<div class="section-title">Lines</div><table><thead><tr><th>#</th><th>Item</th><th class="num">Ordered</th><th class="num">Received</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>${r.lines.map((l) => `<tr><td>${l.line_no}</td><td>${l.inventory_item_id ? link('inventory-items', l.inventory_item_id, l.description) : esc(l.description)}${l.inventory_item_id ? `<div class="cell-sub mono">${esc(rec(l.inventory_item_id)?.sku || '')}</div>` : ''}</td><td class="num">${qtyFmt(l.qty, l.unit)}</td><td class="num">${(l.qty_received || 0) >= l.qty ? '<span class="badge good">' : '<span class="badge">'}${qtyFmt(l.qty_received || 0)}</span></td><td class="num">${money(l.rate)}</td><td class="num">${money(l.amount)}</td></tr>`).join('')}</tbody></table>`;
     if (canReceive) extra += `<div class="row-flex" style="margin-top:10px;gap:8px;align-items:center"><button class="btn primary" data-receive="${r.id}">Receive everything outstanding</button><span class="small muted">Adds ${qtyFmt(g.q - g.r)} to stock · POST /api/v1/purchase-orders/${esc(r.id)}/receive</span></div>`;
     extra += `<div class="section-title">Receipts</div>${r.receipts?.length ? `<ul class="timeline">${[...r.receipts].reverse().map((x) => `<li class="payment"><div>${x.lines.map((l) => `${qtyFmt(l.qty)} × ${esc(l.description)}`).join('<br>')}</div><div class="tl-when">${fmtDate(x.received_on)}</div></li>`).join('')}</ul>` : '<p class="muted small">Nothing received yet</p>'}`;
+  } else if (obj === 'contracts') {
+    title = `Contract ${r.contract_number}`;
+    main = kv([
+      ['Status', `${statusBadge(r.status)}${['draft', 'sent'].includes(r.status) ? ` <button class="btn sm primary" data-sign="${r.id}" style="margin-left:6px">Mark signed</button>` : ''}`],
+      ['Job', link('jobs', r.job_id, rec(r.job_id)?.job_name)], ['Customer', link('customers', r.customer_id, customerName(r.customer_id))],
+      ['Title', r.title ? esc(r.title) : null],
+      ['Signed', r.signed_at ? `${fmtDate(r.signed_at)}${r.signed_by ? ` by ${esc(r.signed_by)}` : ''}` : null],
+      ['Subtotal', money(r.subtotal)], ['Tax', money(r.tax_total)], ['Total', `<strong>${money(r.total)}</strong>`],
+      ['QuickBooks', isSigned(r) ? erpBadge(r, 'Not pushed yet') : erpBadge(r, '')], ['Memo', r.memo ? esc(r.memo) : null],
+    ]);
+    extra += `<div class="section-title">Milestone schedule</div>${milestoneTable(r)}`;
+    if (!isSigned(r)) extra += '<p class="small muted">Milestones can be completed once the contract is signed.</p>';
+    extra += `<div class="section-title">Lines</div><table><thead><tr><th>#</th><th>Description</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead><tbody>${r.lines.map((l) => `<tr><td>${l.line_no}</td><td>${esc(l.description)}${l.price_book_item_id ? `<div class="cell-sub">${link('price-book-items', l.price_book_item_id, rec(l.price_book_item_id)?.sku || l.price_book_item_id)}</div>` : ''}</td><td class="num">${l.qty} ${esc(l.unit)}</td><td class="num">${money(l.rate)}</td><td class="num">${money(l.amount)}</td></tr>`).join('')}</tbody></table>`;
   } else if (obj === 'inventory-items') {
     title = r.name;
     const a = r.attributes || {};
@@ -547,7 +604,7 @@ async function openRecord(obj, id, silent = false) {
   if (obj === 'jobs') {
     const tl = await api(`/api/v1/jobs/${r.id}/timeline`);
     const el = $('#tl');
-    if (el) el.innerHTML = `<ul class="timeline">${[...tl.data].reverse().map((e) => `<li class="${e.type === 'material_received' ? 'payment' : e.type}"><div>${esc(e.message)}${e.to && e.type === 'status_change' ? ` <span class="small muted">→ ${esc(STATUS_LABEL[e.to] || e.to)}</span>` : ''}</div><div class="tl-when">${new Date(e.at).toLocaleString()} · ${esc(e.type)}</div></li>`).join('')}</ul>`;
+    if (el) el.innerHTML = `<ul class="timeline">${[...tl.data].reverse().map((e) => `<li class="${{ material_received: 'payment', contract_signed: 'invoice', milestone_completed: 'deposit_met' }[e.type] || e.type}"><div>${esc(e.message)}${e.to && e.type === 'status_change' ? ` <span class="small muted">→ ${esc(STATUS_LABEL[e.to] || e.to)}</span>` : ''}</div><div class="tl-when">${new Date(e.at).toLocaleString()} · ${esc(e.type)}</div></li>`).join('')}</ul>`;
   }
 }
 
@@ -634,6 +691,16 @@ const HANDLERS = {
     toast(`Sandbox reset (${esc(e.mode)})`, 'Mock', 'sys');
   },
   settings(s) { state.info.settings = s; },
+  contract_signed(e, at) {
+    flash(e.contract_id);
+    pushFeed('rule', `<strong><a href="#" data-open="contracts:${e.contract_id}">${esc(e.contract_number)}</a></strong> signed${e.signed_by ? ` by ${esc(e.signed_by)}` : ''} · ${money(e.total)}<div class="small muted">contract.signed webhook sent</div>`, at, e.contract_id);
+    toast(`<strong>${esc(e.contract_number)}</strong> signed · contract.signed sent`, 'QXM event', 'rule');
+  },
+  milestone_completed(e, at) {
+    flash(e.contract_id);
+    pushFeed('rule', `Milestone <strong>${esc(e.name)}</strong> completed on <a href="#" data-open="contracts:${e.contract_id}">${esc(e.contract_number)}</a> · ${money(e.amount)} to invoice<div class="small muted">milestone.completed webhook sent</div>`, at, e.contract_id);
+    toast(`<strong>${esc(e.name)}</strong> completed · ${money(e.amount)} to invoice`, 'QXM event', 'rule');
+  },
 };
 
 let eventSeq = null;
@@ -692,7 +759,7 @@ function seedFeed() {
 }
 
 document.addEventListener('click', async (ev) => {
-  const t = ev.target.closest('[data-open],[data-view],[data-view-link],[data-log],[data-copy],[data-reset],[data-del-hook],[data-inv-type],[data-receive],#save-settings,#clear-logs,#add-hook,#drawer-close,#drawer-backdrop,#source-filter button');
+  const t = ev.target.closest('[data-open],[data-view],[data-view-link],[data-log],[data-copy],[data-reset],[data-del-hook],[data-inv-type],[data-receive],[data-sign],[data-complete],#save-settings,#clear-logs,#add-hook,#drawer-close,#drawer-backdrop,#source-filter button');
   if (!t) return;
   if (t.matches('a')) ev.preventDefault();
   if (t.dataset.open) { const [obj, id] = t.dataset.open.split(':'); return openRecord(obj, id); }
@@ -700,6 +767,17 @@ document.addEventListener('click', async (ev) => {
   if (t.dataset.viewLink) return setView(t.dataset.viewLink);
   if (t.dataset.log) return openLog(t.dataset.log);
   if (t.dataset.invType !== undefined) { state.invType = t.dataset.invType || null; return render(); }
+  if (t.dataset.sign) {
+    t.disabled = true;
+    try { const out = await api(`/api/v1/contracts/${t.dataset.sign}/sign`, { method: 'POST', body: JSON.stringify({ signed_by: 'Signed in QXM console' }) }); toast(`${esc(out.data.contract_number)} signed`, 'QXM', 'sys'); } catch (e) { toast(esc(e.message), 'Error', 'err'); t.disabled = false; }
+    return;
+  }
+  if (t.dataset.complete) {
+    const [cid, mid] = t.dataset.complete.split(':');
+    t.disabled = true;
+    try { await api(`/api/v1/contracts/${cid}/milestones/${mid}/complete`, { method: 'POST', body: '{}' }); } catch (e) { toast(esc(e.message), 'Error', 'err'); t.disabled = false; }
+    return;
+  }
   if (t.dataset.receive) {
     t.disabled = true;
     try { const out = await api(`/api/v1/purchase-orders/${t.dataset.receive}/receive`, { method: 'POST', body: '{}' }); toast(`${esc(out.data.po_number)} received into stock`, 'QXM', 'sys'); } catch (e) { toast(esc(e.message), 'Error', 'err'); t.disabled = false; }

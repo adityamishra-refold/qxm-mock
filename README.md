@@ -43,9 +43,13 @@ GET|PUT          /api/v1/{object}/external/{qbo_id}    upsert (idempotent)
 POST             /api/v1/{object}/bulk                 initial load, up to 500, upsert on external_id
 
 {object} = customers | jobs | price-book-items | suppliers | job-invoices | job-payments | payment-terms | tax-codes
-         | inventory-types | inventory-items | purchase-orders
+         | inventory-types | inventory-items | purchase-orders | contracts
 
 GET    /api/v1/jobs/{id}/timeline            status history
+POST   /api/v1/contracts/{id}/sign                       fires contract.signed
+GET    /api/v1/contracts/{id}/milestones[/{milestone_id}]
+PATCH  /api/v1/contracts/{id}/milestones/{milestone_id}   e.g. write back the QBO invoice as erp_ref
+POST   /api/v1/contracts/{id}/milestones/{milestone_id}/complete   fires milestone.completed
 POST   /api/v1/purchase-orders/{id}/receive  receive stock ({"lines":[{"line_no":1,"qty":4}]}, or no body for everything outstanding)
 GET    /api/v1/me
 GET|POST /api/v1/webhooks, DELETE /api/v1/webhooks/{id}
@@ -73,6 +77,10 @@ GET    /openapi.json, /openapi.yaml          full OpenAPI 3 spec (add ?download=
    - fires the `job.deposit_paid` and `job.status_changed` webhooks
 3. **Deleting a payment** can undo the deposit (a `deposit_reversed` timeline entry). Deleting records that others still reference returns `409`.
 4. **Receiving a purchase order** (`POST …/receive`, or sending `"status": "received"`) adds the quantities to each inventory item's `on_hand`, sets the PO to `partially_received` or `received`, logs a receipt, fires `purchase_order.received`, and, for a PO tied to a job, adds a `material_received` timeline entry. Inventory items carry `available` (`on_hand − committed`) and `on_order` (still to arrive on sent POs), both computed. `GET /api/v1/inventory-items?low_stock=true` lists items at or below `reorder_point`.
+5. **Contracts and milestones (QXM → QuickBooks).** A contract has lines and a `milestones` schedule; each milestone is a `pct` of the total or a fixed `amount` and moves `pending → completed → invoiced`. Signing (`POST …/sign` or `status: "signed"`) fires `contract.signed` and adds a timeline entry on the job. Completing a milestone needs a signed contract and fires `milestone.completed` with `amount_to_invoice`. When every milestone is done the contract becomes `complete`.
+6. **Writing QuickBooks ids back.** Contracts, milestones and purchase orders carry `erp_ref` (`{ system, type, id, doc_number, url, synced_at }`), null until Refold writes it. Writing `erp_ref` onto a completed milestone marks it `invoiced`. `?erp_ref_missing=true` lists what still has to be pushed, and `GET /api/v1/contracts?milestone_status=completed` lists contracts with milestones ready to invoice. This is separate from `external_id`, which marks records that came *from* QuickBooks.
+
+Webhook events for the QXM → QuickBooks workflows: `contract.signed`, `milestone.completed`, `purchase_order.created`, `purchase_order.received` (every object also sends `<object>.created` / `<object>.updated`).
 
 ## QuickBooks → QXM mapping
 
@@ -112,7 +120,7 @@ With Refold doing the sync, point the workflow at the mock and skip the simulato
 
 ### Reset between rehearsals
 
-- `POST /mock/reset` (or `POST /reset`): back to the baseline seed: a few months of QXM-native history (10 customers, 12 jobs across every stage, 12 invoices, 13 payments, 5 suppliers, 17 price book items, 6 inventory types with 22 items, 7 purchase orders) and nothing from QuickBooks.
+- `POST /mock/reset` (or `POST /reset`): back to the baseline seed: a few months of QXM-native history (10 customers, 12 jobs across every stage, 12 invoices, 13 payments, 5 suppliers, 17 price book items, 8 contracts with milestone schedules, 6 inventory types with 22 items, 7 purchase orders) and nothing from QuickBooks.
 - `POST /mock/reset {"mode":"empty"}`: wipes all data.
 - Credentials and the Refold connection survive both.
 

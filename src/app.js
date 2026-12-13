@@ -29,6 +29,7 @@ export const OBJECTS = {
   'tax-codes':        { coll: 'tax_codes',        singular: 'tax_code',        prefix: 'tx',  search: ['code', 'name'], required: ['code'] },
   'inventory-types':  { coll: 'inventory_types',  singular: 'inventory_type',  prefix: 'ity', search: ['name', 'code'], required: ['name', 'code'] },
   'inventory-items':  { coll: 'inventory_items',  singular: 'inventory_item',  prefix: 'itm', search: ['name', 'sku', 'location'], required: ['name', 'inventory_type_id'] },
+  'contracts':        { coll: 'contracts',        singular: 'contract',        prefix: 'ctr', search: ['contract_number', 'title', 'memo'], required: ['job_id'] },
   'purchase-orders':  { coll: 'purchase_orders',  singular: 'purchase_order',  prefix: 'po',  search: ['po_number', 'memo'], required: ['supplier_id'] },
 };
 
@@ -42,6 +43,8 @@ export const ENUMS = {
   payment_method: ['check', 'card', 'ach', 'cash', 'other'],
   inventory_tracking: ['slab', 'quantity'],
   po_status: ['draft', 'sent', 'partially_received', 'received', 'cancelled'],
+  contract_status: ['draft', 'sent', 'signed', 'complete', 'cancelled'],
+  milestone_status: ['pending', 'completed', 'invoiced'],
 };
 
 // field -> collection it points at. "<name>_external_id" is accepted as an alias holding the QBO id.
@@ -57,6 +60,7 @@ const REFS = {
   inventory_types:  {},
   inventory_items:  { inventory_type_id: 'inventory_types', preferred_supplier_id: 'suppliers', price_book_item_id: 'price_book_items' },
   purchase_orders:  { supplier_id: 'suppliers', job_id: 'jobs', payment_term_id: 'payment_terms' },
+  contracts:        { job_id: 'jobs', customer_id: 'customers', tax_code_id: 'tax_codes' },
 };
 const LINE_REFS = { price_book_item_id: 'price_book_items', tax_code_id: 'tax_codes' };
 const PO_LINE_REFS = { inventory_item_id: 'inventory_items', price_book_item_id: 'price_book_items' };
@@ -67,6 +71,7 @@ const READ_ONLY = {
   jobs: ['deposit_paid'],
   inventory_items: ['available', 'on_order', 'last_received_at'],
   purchase_orders: ['subtotal', 'receipts', 'received_date'],
+  contracts: ['subtotal'],
 };
 
 class ApiError extends Error {
@@ -150,6 +155,7 @@ function labelFor(collName, r) {
     case 'inventory_types': return r.name;
     case 'inventory_items': return r.name;
     case 'purchase_orders': return `${r.po_number} (${money(r.total)})`;
+    case 'contracts': return `${r.contract_number} – ${r.title || ''} (${money(r.total)})`;
     default: return r.id;
   }
 }
@@ -325,6 +331,63 @@ function syncPoInventory(tenantId, prev, po) {
   }
 }
 
+// erp_ref: the QuickBooks (or other ERP) record that Refold created for a QXM record.
+function normErpRef(v, field = 'erp_ref') {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v === 'string' || typeof v === 'number') v = { id: String(v) };
+  if (!isObj(v) || v.id === undefined || v.id === null || v.id === '') throw new ApiError(422, 'validation_error', `${field} must be null or an object with an id, e.g. {"system": "quickbooks", "type": "Invoice", "id": "1043"}`, { field });
+  return { system: v.system ?? 'quickbooks', type: v.type ?? null, id: String(v.id), doc_number: v.doc_number ?? null, url: v.url ?? null, synced_at: v.synced_at ?? nowIso() };
+}
+
+const SIGNED = ['signed', 'complete'];
+
+// Milestone schedule: each milestone is a % of the contract total or a fixed amount.
+function normalizeMilestones(rec, input, prevList, warnings) {
+  const fromInput = 'milestones' in input;
+  const list = fromInput ? input.milestones : (rec.milestones || []);
+  if (list === null || list === undefined) return [];
+  if (!Array.isArray(list)) throw new ApiError(422, 'validation_error', 'milestones must be an array', { field: 'milestones' });
+  const prev = prevList || [];
+  const out = list.map((m, i) => {
+    if (!isObj(m)) throw new ApiError(422, 'validation_error', `milestones[${i}] must be an object`);
+    let before = null;
+    if (m.id) {
+      before = prev.find((p) => p.id === m.id) || null;
+      if (!before && fromInput) throw new ApiError(422, 'validation_error', `milestones[${i}].id ${m.id} is not on this contract (leave id out to add a milestone)`, { field: `milestones[${i}].id` });
+    } else if (fromInput) before = null;
+    const ms = { ...(before || {}), ...m };
+    ms.id = before?.id ?? m.id ?? store.nextId('ms');
+    ms.seq = i + 1;
+    if (!ms.name) throw new ApiError(422, 'validation_error', `milestones[${i}].name is required`, { field: `milestones[${i}].name` });
+    oneOf(ms.status, `milestones[${i}].status`, ENUMS.milestone_status);
+    ms.status ??= 'pending';
+    // the basis follows whichever of pct / amount the client changed; untouched milestones keep theirs
+    const given = (k) => fromInput && m[k] !== undefined && m[k] !== null && (!before || before[k] !== m[k]);
+    if (given('pct')) ms.basis = 'pct';
+    else if (given('amount')) ms.basis = 'amount';
+    else ms.basis = before?.basis ?? (ms.pct !== undefined && ms.pct !== null ? 'pct' : 'amount');
+    if (ms.basis === 'pct') {
+      ms.pct = num(ms.pct ?? 0, `milestones[${i}].pct`, { min: 0 });
+      if (ms.pct > 100) throw new ApiError(422, 'validation_error', `milestones[${i}].pct must be between 0 and 100`, { field: `milestones[${i}].pct` });
+      ms.amount = r2(rec.total * ms.pct / 100);
+    } else {
+      ms.amount = r2(num(ms.amount ?? 0, `milestones[${i}].amount`, { min: 0 }));
+      ms.pct = rec.total > 0 ? r2((ms.amount / rec.total) * 100) : null;
+    }
+    ms.due_date ??= null;
+    if ('erp_ref' in m) ms.erp_ref = normErpRef(m.erp_ref, `milestones[${i}].erp_ref`);
+    ms.erp_ref ??= null;
+    // writing an ERP invoice back onto a completed milestone marks it invoiced
+    if ('erp_ref' in m && ms.erp_ref && ms.status === 'completed' && m.status === undefined) ms.status = 'invoiced';
+    if (ms.status === 'pending') ms.completed_at = null;
+    else ms.completed_at ??= nowIso();
+    return ms;
+  });
+  const sum = r2(out.reduce((s, m) => s + m.amount, 0));
+  if (fromInput && out.length && rec.total > 0 && Math.abs(sum - rec.total) > 0.01) warnings.push(`milestones add up to ${money(sum)}, not the contract total ${money(rec.total)}`);
+  return out;
+}
+
 function shapeRecord(collName, tenantId, rec, input, isNew, warnings, existing, opts = {}) {
   switch (collName) {
     case 'customers':
@@ -384,6 +447,46 @@ function shapeRecord(collName, tenantId, rec, input, isNew, warnings, existing, 
       applyInvoicePayments(rec);
       break;
     }
+    case 'contracts': {
+      oneOf(rec.status, 'status', ENUMS.contract_status);
+      rec.status ??= 'draft';
+      const job = rec.job_id ? findById('jobs', tenantId, rec.job_id) : null;
+      if (job && !rec.customer_id) rec.customer_id = job.customer_id;
+      if (isNew && !rec.contract_number) rec.contract_number = store.nextNumber('ctr_no', 'CTR-');
+      rec.title ??= job?.job_name ?? null;
+      if ('lines' in input || isNew) rec.lines = normalizeLines(tenantId, rec.lines ?? [], warnings);
+      rec.subtotal = r2(rec.lines.reduce((s, l) => s + (l.amount || 0), 0));
+      if (input.tax_total !== undefined) rec.tax_total = r2(num(input.tax_total, 'tax_total'));
+      else if ('lines' in input || 'tax_code_id' in input || isNew) {
+        const tax = rec.tax_code_id ? findById('tax_codes', tenantId, rec.tax_code_id) : null;
+        rec.tax_total = r2(tax ? rec.subtotal * (tax.rate_pct / 100) : 0);
+      }
+      if (input.total !== undefined) rec.total = r2(num(input.total, 'total'));
+      else if (isNew || 'lines' in input || 'tax_total' in input || 'tax_code_id' in input) rec.total = r2(rec.subtotal + (rec.tax_total || 0));
+      if ('erp_ref' in input) rec.erp_ref = normErpRef(input.erp_ref);
+      rec.erp_ref ??= null;
+      rec.milestones = normalizeMilestones(rec, input, existing?.milestones, warnings);
+      if (opts.completeMilestone) {
+        const ms = rec.milestones.find((m) => m.id === opts.completeMilestone);
+        if (!ms) throw new ApiError(404, 'not_found', `Milestone ${opts.completeMilestone} is not on ${rec.contract_number}`);
+        if (ms.status !== 'pending') throw new ApiError(409, 'already_completed', `Milestone "${ms.name}" is already ${ms.status}`, { milestone_id: ms.id, status: ms.status });
+        ms.status = 'completed';
+        ms.completed_at = opts.completedAt || nowIso();
+        if (opts.note) ms.note = opts.note;
+      }
+      const wasSigned = SIGNED.includes(existing?.status);
+      const newlyDone = rec.milestones.filter((m) => m.status !== 'pending' && !(existing?.milestones || []).some((p) => p.id === m.id && p.status !== 'pending'));
+      if (newlyDone.length && !SIGNED.includes(rec.status)) throw new ApiError(422, 'contract_not_signed', `${rec.contract_number} is ${rec.status}; milestones can only be completed on a signed contract`, { status: rec.status });
+      if (SIGNED.includes(rec.status) && !wasSigned) {
+        rec.signed_at = input.signed_at ?? rec.signed_at ?? nowIso();
+        rec.signed_by ??= null;
+      }
+      if (rec.status === 'signed' && rec.milestones.length && rec.milestones.every((m) => m.status !== 'pending')) rec.status = 'complete';
+      rec.signed_at ??= null;
+      rec.signed_by ??= null;
+      rec.memo ??= null;
+      break;
+    }
     case 'inventory_types':
       oneOf(rec.tracking, 'tracking', ENUMS.inventory_tracking);
       oneOf(rec.unit, 'unit', ENUMS.unit);
@@ -433,6 +536,8 @@ function shapeRecord(collName, tenantId, rec, input, isNew, warnings, existing, 
         else if (any) rec.status = 'partially_received';
         else if (['received', 'partially_received'].includes(rec.status)) rec.status = 'sent';
       }
+      if ('erp_ref' in input) rec.erp_ref = normErpRef(input.erp_ref);
+      rec.erp_ref ??= null;
       rec.received_date = rec.status === 'received' ? (existing?.received_date ?? rec.receipts.at(-1)?.received_on ?? nowIso().slice(0, 10)) : null;
       break;
     }
@@ -541,9 +646,30 @@ function onPurchaseOrderWritten(tenantId, po, prev) {
   if (job) addTimeline(job.id, { type: 'material_received', message: `Material received on ${po.po_number}: ${what}`, ref: po.id });
 }
 
+// contract.signed and milestone.completed: the triggers for the QXM → QuickBooks workflows.
+function onContractWritten(tenantId, ctr, prev) {
+  const job = ctr.job_id ? findById('jobs', tenantId, ctr.job_id) : null;
+  if (SIGNED.includes(ctr.status) && !SIGNED.includes(prev?.status)) {
+    fireWebhooks(tenantId, 'contract.signed', publicView(ctr));
+    broadcast('contract_signed', { tenant_id: tenantId, contract_id: ctr.id, contract_number: ctr.contract_number, title: ctr.title, total: ctr.total, signed_by: ctr.signed_by });
+    if (job) {
+      addTimeline(job.id, { type: 'contract_signed', message: `Contract ${ctr.contract_number} signed${ctr.signed_by ? ` by ${ctr.signed_by}` : ''} for ${money(ctr.total)}`, ref: ctr.id });
+      if (!job.contract_amount) { job.contract_amount = ctr.total; job.updated_at = nowIso(); emitChange(tenantId, 'jobs', 'updated', job); }
+    }
+  }
+  for (const ms of ctr.milestones) {
+    const before = (prev?.milestones || []).find((p) => p.id === ms.id);
+    if (ms.status === 'pending' || (before && before.status !== 'pending')) continue;
+    const payload = { contract_id: ctr.id, contract_number: ctr.contract_number, contract_erp_ref: ctr.erp_ref, job_id: ctr.job_id, customer_id: ctr.customer_id, milestone: ms, amount_to_invoice: ms.amount };
+    fireWebhooks(tenantId, 'milestone.completed', payload);
+    broadcast('milestone_completed', { tenant_id: tenantId, contract_id: ctr.id, contract_number: ctr.contract_number, job_id: ctr.job_id, name: ms.name, amount: ms.amount });
+    if (job) addTimeline(job.id, { type: 'milestone_completed', message: `Milestone "${ms.name}" completed on ${ctr.contract_number}: ${money(ms.amount)} ready to invoice`, ref: ctr.id });
+  }
+}
+
 // ---------------------------------------------------------------- generic write
 
-function writeRecord(tenantId, objKey, existing, input, { externalId, receive, receivedOn } = {}) {
+function writeRecord(tenantId, objKey, existing, input, { externalId, receive, receivedOn, completeMilestone, completedAt, note } = {}) {
   const def = OBJECTS[objKey];
   const collName = def.coll;
   if (!isObj(input)) throw new ApiError(400, 'invalid_body', 'Request body must be a JSON object');
@@ -575,7 +701,7 @@ function writeRecord(tenantId, objKey, existing, input, { externalId, receive, r
     if (clash && clash.id !== rec.id) throw new ApiError(409, 'duplicate_external_id', `${def.singular} with external_id ${rec.external_id} already exists (${clash.id}). Use PUT /api/v1/${objKey}/external/${rec.external_id} to update it.`, { existing_id: clash.id });
   }
 
-  shapeRecord(collName, tenantId, rec, body, isNew, warnings, existing, { receive, receivedOn });
+  shapeRecord(collName, tenantId, rec, body, isNew, warnings, existing, { receive, receivedOn, completeMilestone, completedAt, note });
 
   const missing = def.required.filter((f) => rec[f] === undefined || rec[f] === null || rec[f] === '');
   if (missing.length) throw new ApiError(422, 'validation_error', `Missing required field(s): ${missing.join(', ')}`, { missing });
@@ -599,6 +725,7 @@ function writeRecord(tenantId, objKey, existing, input, { externalId, receive, r
   if (collName === 'job_invoices') onInvoiceWritten(rec, existing);
   if (collName === 'job_payments') onPaymentChanged(tenantId, [rec.job_invoice_id, existing?.job_invoice_id], rec, isNew ? 'created' : 'updated');
   if (collName === 'purchase_orders') onPurchaseOrderWritten(tenantId, rec, existing);
+  if (collName === 'contracts') onContractWritten(tenantId, rec, existing);
 
  
   return { record: rec, result: isNew ? 'created' : 'updated', warnings };
@@ -608,7 +735,7 @@ function deleteRecord(tenantId, objKey, rec) {
   const def = OBJECTS[objKey];
   const blockers = {
     customers: [['jobs', 'customer_id'], ['job_invoices', 'customer_id']],
-    jobs: [['job_invoices', 'job_id'], ['purchase_orders', 'job_id']],
+    jobs: [['job_invoices', 'job_id'], ['purchase_orders', 'job_id'], ['contracts', 'job_id']],
     job_invoices: [['job_payments', 'job_invoice_id']],
     payment_terms: [['customers', 'payment_term_id'], ['suppliers', 'payment_term_id']],
     tax_codes: [['customers', 'tax_code_id'], ['job_invoices', 'tax_code_id']],
@@ -623,6 +750,9 @@ function deleteRecord(tenantId, objKey, rec) {
   if (def.coll === 'inventory_items') {
     const n = tenantRecords('purchase_orders', tenantId).filter((po) => po.lines.some((l) => l.inventory_item_id === rec.id)).length;
     if (n) throw new ApiError(409, 'in_use', `Cannot delete inventory item ${rec.id}: it is on ${n} purchase order(s). Deactivate it instead (PATCH {"active": false}).`, { referenced_by: 'purchase_orders', count: n });
+  }
+  if (def.coll === 'contracts' && SIGNED.includes(rec.status)) {
+    throw new ApiError(409, 'in_use', `Cannot delete ${rec.contract_number}: it is signed. Cancel it instead (PATCH {"status": "cancelled"}).`);
   }
   if (def.coll === 'purchase_orders' && rec.lines.some((l) => l.qty_received > 0)) {
     throw new ApiError(409, 'in_use', `Cannot delete ${rec.po_number}: stock has been received on it. Cancel it instead (PATCH {"status": "cancelled"}).`);
@@ -727,6 +857,9 @@ function listRecords(objKey, tenantId, q) {
   }
   if (q.external_id) { const e = normalizeExternalId(q.external_id); rows = rows.filter((r) => r.external_id === e); }
   if (q.active !== undefined) rows = rows.filter((r) => String(r.active) === q.active);
+  if (q.erp_ref_missing === 'true') rows = rows.filter((r) => !r.erp_ref);
+  if (q.erp_ref_missing === 'false') rows = rows.filter((r) => r.erp_ref);
+  if (q.milestone_status && def.coll === 'contracts') rows = rows.filter((r) => r.milestones.some((m) => m.status === q.milestone_status));
   if (q.low_stock === 'true' && def.coll === 'inventory_items') rows = rows.filter((r) => r.reorder_point > 0 && r.available <= r.reorder_point);
   if (q.q) {
     const needle = q.q.toLowerCase();
@@ -827,8 +960,10 @@ function baseUrl(req) {
 // saved with the next write). Lets a hosted sandbox pick up new objects without a reset.
 function backfill(d) {
   const missing = Object.values(OBJECTS).map((def) => def.coll).filter((c) => !d.collections[c]);
-  if (!missing.length) return;
+  const oldPos = (d.collections.purchase_orders || []).filter((p) => !('erp_ref' in p));
+  if (!missing.length && !oldPos.length) return;
   const seed = buildSeed(d.seed_mode === 'empty' ? 'empty' : 'seed');
+  for (const p of oldPos) p.erp_ref = seed.collections.purchase_orders.find((x) => x.id === p.id && x.po_number === p.po_number)?.erp_ref ?? null;
   for (const c of missing) d.collections[c] = seed.collections[c];
   for (const [k, v] of Object.entries(seed.counters)) if (d.counters[k] === undefined) d.counters[k] = v;
 }
@@ -996,6 +1131,41 @@ async function route(ctx) {
   if (sub === 'timeline') {
     if (resource !== 'jobs' || method !== 'GET') throw new ApiError(404, 'not_found', 'Timeline is only available as GET /api/v1/jobs/{id}/timeline');
     return send(ctx, 200, { job_id: rec.id, job_name: rec.job_name, status: rec.status, deposit_paid: rec.deposit_paid, data: db().timelines[rec.id] || [] });
+  }
+  if (resource === 'contracts' && sub === 'sign') {
+    if (method !== 'POST') throw new ApiError(405, 'method_not_allowed', 'Use POST to sign a contract');
+    if (SIGNED.includes(rec.status)) throw new ApiError(409, 'already_signed', `${rec.contract_number} is already ${rec.status}`);
+    if (rec.status === 'cancelled') throw new ApiError(422, 'invalid_state', `${rec.contract_number} is cancelled`);
+    const b = ctx.body || {};
+    const out = writeRecord(tenantId, resource, rec, { status: 'signed', ...(b.signed_by ? { signed_by: b.signed_by } : {}), ...(b.signed_at ? { signed_at: b.signed_at } : {}) });
+    return send(ctx, 200, { data: publicView(out.record), result: 'signed', warnings: out.warnings });
+  }
+  if (resource === 'contracts' && sub === 'milestones') {
+    const action = parts[6];
+    if (!subId) {
+      if (method !== 'GET') throw new ApiError(405, 'method_not_allowed', 'Milestones are written through the contract (PATCH /api/v1/contracts/{id} with "milestones") or one at a time with PATCH …/milestones/{milestone_id}');
+      return send(ctx, 200, { contract_id: rec.id, data: rec.milestones });
+    }
+    const ms = rec.milestones.find((m) => m.id === subId);
+    if (!ms) throw new ApiError(404, 'not_found', `Milestone ${subId} is not on ${rec.contract_number}`);
+    if (action === 'complete') {
+      if (method !== 'POST') throw new ApiError(405, 'method_not_allowed', 'Use POST to complete a milestone');
+      const b = ctx.body || {};
+      const out = writeRecord(tenantId, resource, rec, {}, { completeMilestone: subId, completedAt: b.completed_at, note: b.note });
+      return send(ctx, 200, { data: out.record.milestones.find((m) => m.id === subId), contract: publicView(out.record), result: 'completed' });
+    }
+    if (action) throw new ApiError(404, 'not_found', `No route for ${method} ${url.pathname}`);
+    if (method === 'GET') return send(ctx, 200, { data: ms, contract_id: rec.id });
+    if (method === 'PATCH' || method === 'PUT') {
+      const b = ctx.body;
+      if (!isObj(b)) throw new ApiError(400, 'invalid_body', 'Request body must be a JSON object');
+      const { id: _ignore, seq, completed_at, ...patch } = b;
+      const list = rec.milestones.map((m) => (m.id === subId ? { ...m, ...patch } : m));
+      if ('erp_ref' in patch && patch.status === undefined && ms.status === 'completed' && patch.erp_ref) list.find((m) => m.id === subId).status = 'invoiced';
+      const out = writeRecord(tenantId, resource, rec, { milestones: list });
+      return send(ctx, 200, { data: out.record.milestones.find((m) => m.id === subId), result: out.result, warnings: out.warnings });
+    }
+    throw new ApiError(405, 'method_not_allowed', `${method} not allowed`);
   }
   if (sub === 'receive') {
     if (resource !== 'purchase-orders' || method !== 'POST') throw new ApiError(404, 'not_found', 'Receiving is POST /api/v1/purchase-orders/{id}/receive');
