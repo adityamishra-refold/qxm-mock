@@ -421,7 +421,8 @@ function renderDeveloper() {
         ${cred('Identity endpoint', `${i.base_url}/api/v1/me  →  tenant.id`)}
       </div>
       <p class="small muted" style="margin:12px 0 0">Sandbox-only credentials for a fictional tenant.</p>
-      <div class="row-flex" style="margin-top:12px;gap:8px;align-items:center"><span class="small" style="font-weight:600">API spec (OpenAPI 3)</span><a class="btn sm" href="/openapi.json?download=1" download>Download JSON</a><a class="btn sm" href="/openapi.yaml?download=1" download>Download YAML</a></div>${unlock}</div>`)}
+      <div class="row-flex" style="margin-top:12px;gap:8px;align-items:center"><span class="small" style="font-weight:600">API spec (OpenAPI 3)</span><a class="btn sm" href="/openapi.json?download=1" download>Download JSON</a><a class="btn sm" href="/openapi.yaml?download=1" download>Download YAML</a></div>
+      <div class="row-flex" style="margin-top:8px;gap:8px;align-items:center"><span class="small" style="font-weight:600">Webhook guide</span><a class="btn sm" href="/webhooks.md" target="_blank">View</a><a class="btn sm" href="/webhooks.md?download=1" download>Download Markdown</a></div>${unlock}</div>`)}
       ${panel('Try it', `<div class="panel-body"><pre class="json">${esc(curl)}</pre></div>`)}
       ${panel('API reference', `<div class="panel-body" id="endpoints"><span class="muted">Loading…</span></div>`, `<span class="row-flex" style="gap:6px"><a href="/openapi.json" target="_blank" class="small">View</a><a class="btn sm" href="/openapi.json?download=1" download>Download JSON</a><a class="btn sm" href="/openapi.yaml?download=1" download>Download YAML</a></span>`)}
     </div>
@@ -457,7 +458,7 @@ async function hydrateDeveloper() {
   const ep = $('#endpoints'); if (ep) ep.innerHTML = rows.join('');
   const hooks = await api('/api/v1/webhooks');
   const wh = $('#webhooks'); if (!wh) return;
-  wh.innerHTML = `${hooks.data.length ? hooks.data.map((h) => `<div class="endpoint" style="grid-template-columns:1fr auto"><div><span class="mono">${esc(h.url)}</span><div class="small muted">${esc(h.events.join(', '))} · secret <span class="mono">${esc(h.secret)}</span></div></div><button class="btn sm danger" data-del-hook="${h.id}">Remove</button></div>`).join('') : '<p class="small muted" style="margin-top:0">No subscriptions. QXM can push job.status_changed and job.deposit_paid back to Refold.</p>'}
+  wh.innerHTML = `${hooks.data.length ? hooks.data.map((h) => `<div class="endpoint" style="grid-template-columns:1fr auto"><div><span class="mono">${esc(h.url)}</span><div class="small muted">${esc(h.events.join(', '))} · secret <span class="mono">${esc(h.secret)}</span></div></div><button class="btn sm danger" data-del-hook="${h.id}">Remove</button></div>`).join('') : '<p class="small muted" style="margin-top:0">No subscriptions. QXM can push contract.signed, milestone.completed, purchase_order.created and purchase_order.received (and more) to Refold. <a href="/webhooks.md" target="_blank">Payloads and signing</a>.</p>'}
     <div class="row-flex" style="margin-top:10px"><input type="url" id="hook-url" placeholder="https://hooks.refold.ai/…" style="flex:1;padding:7px 9px;border:1px solid var(--line);border-radius:8px"><input type="text" id="hook-events" placeholder="events (default *)" style="width:170px;padding:7px 9px;border:1px solid var(--line);border-radius:8px"><button class="btn" id="add-hook">Add</button></div>`;
 }
 

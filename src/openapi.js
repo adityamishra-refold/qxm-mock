@@ -282,7 +282,7 @@ export function buildOpenApi(serverUrl) {
   paths['/api/v1/me'] = { get: { tags: ['Account'], summary: 'Who am I (use as the connector identity endpoint)', responses: { 200: { description: 'Tenant and subject', ...json({ type: 'object', properties: { tenant: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' } } }, subject: { type: 'string' }, auth: { type: 'string' } } }) }, ...errors } } };
   paths['/api/v1/webhooks'] = {
     get: { tags: ['Webhooks'], summary: 'List webhook subscriptions', responses: { 200: { description: 'Subscriptions' } } },
-    post: { tags: ['Webhooks'], summary: 'Subscribe a URL to events (e.g. contract.signed, milestone.completed, purchase_order.created, purchase_order.received, job.status_changed, job.deposit_paid, customer.created, *)', requestBody: json({ type: 'object', required: ['url'], properties: { url: { type: 'string' }, events: { type: 'array', items: { type: 'string' } }, secret: { type: 'string' } } }), responses: { 201: { description: 'Created' } } },
+    post: { tags: ['Webhooks'], description: 'Event names, payloads and the X-QXM-Signature scheme are documented in /webhooks.md.', summary: 'Subscribe a URL to events (e.g. contract.signed, milestone.completed, purchase_order.created, purchase_order.received, job.status_changed, job.deposit_paid, customer.created, *)', requestBody: json({ type: 'object', required: ['url'], properties: { url: { type: 'string' }, events: { type: 'array', items: { type: 'string' } }, secret: { type: 'string' } } }), responses: { 201: { description: 'Created' } } },
   };
   paths['/api/v1/webhooks/{id}'] = { delete: { tags: ['Webhooks'], summary: 'Delete a subscription', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 204: { description: 'Deleted' } } } };
   paths['/oauth/token'] = {
@@ -299,7 +299,7 @@ export function buildOpenApi(serverUrl) {
     info: {
       title: 'QXM Pro API (mock sandbox)',
       version: '1.0.0-mock',
-      description: 'A mock of the QXM Pro API for demoing a QuickBooks Online → QXM sync. Not the real QXM API. Every object carries external_id (QBO Id), external_sync_token and source.',
+      description: 'A mock of the QXM Pro API for demoing a QuickBooks Online → QXM sync. Not the real QXM API. Every object carries external_id (QBO Id), external_sync_token and source. Webhook events, payloads and signing are described in /webhooks.md.',
     },
     servers: [{ url: serverUrl }],
     security: [{ oauth2: [] }, { apiKey: [] }],

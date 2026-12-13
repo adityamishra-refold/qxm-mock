@@ -24,6 +24,10 @@
       "destination": "/api/handler"
     },
     {
+      "source": "/webhooks.md",
+      "destination": "/api/handler"
+    },
+    {
       "source": "/health",
       "destination": "/api/handler"
     },

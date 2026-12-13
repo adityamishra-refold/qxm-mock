@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as store from './store.js';
 import { CREDENTIALS, buildSeed } from './seed.js';
 import { buildOpenApi, toYaml } from './openapi.js';
+import { buildWebhookDocs } from './webhook-docs.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -987,6 +988,12 @@ async function route(ctx) {
     ctx.rawBody = `# QXM Pro mock sandbox – OpenAPI ${spec.openapi}\n${toYaml(spec)}\n`;
     return send(ctx, 200, undefined, { ...headers, 'content-type': 'application/yaml; charset=utf-8' });
   }
+  if (method === 'GET' && url.pathname === '/webhooks.md') {
+    ctx.rawBody = buildWebhookDocs(baseUrl(req));
+    const headers = { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-store' };
+    if (q.download !== undefined) headers['content-disposition'] = 'attachment; filename="qxm-pro-mock-webhooks.md"';
+    return send(ctx, 200, undefined, headers);
+  }
   if (method === 'POST' && url.pathname === '/oauth/token') {
     ctx.logged = true;
     return send(ctx, 200, handleToken(ctx), { 'cache-control': 'no-store' });
@@ -1240,7 +1247,7 @@ function logRequest(ctx, sc, started) {
   sc.events.push({ type: 'log', at: e.at, payload: summary });
 }
 
-const API_PATHS = ['/api/', '/oauth/', '/mock/', '/openapi.json', '/openapi.yaml', '/health', '/reset'];
+const API_PATHS = ['/api/', '/oauth/', '/mock/', '/openapi.json', '/openapi.yaml', '/webhooks.md', '/health', '/reset'];
 
 export async function handle(req, res) {
   const started = Date.now();
