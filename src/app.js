@@ -970,7 +970,7 @@ function baseUrl(req) {
 
 // Stores created before a collection existed get the baseline records for it (non-destructive;
 // saved with the next write). Lets a hosted sandbox pick up new objects without a reset.
-const BACKFILLS = ['contracts_1109_1112', 'contracts_1109_1112_unsigned'];
+const BACKFILLS = ['contracts_1109_1112', 'contracts_1109_1112_unsigned', 'jobs_3021_3025'];
 
 function backfill(d) {
   const missing = Object.values(OBJECTS).map((def) => def.coll).filter((c) => !d.collections[c]);
@@ -999,6 +999,19 @@ function backfill(d) {
       have[i] = ctr;
       if (d.timelines[ctr.job_id]) d.timelines[ctr.job_id] = d.timelines[ctr.job_id].filter((e) => e.ref !== ctr.id);
     }
+  }
+  if (pending.includes('jobs_3021_3025') && !missing.includes('contracts') && !missing.includes('jobs')) {
+    const ids = ['job_3021', 'job_3022', 'job_3023', 'job_3024', 'job_3025'];
+    for (const j of seed.collections.jobs.filter((x) => ids.includes(x.id))) {
+      if (d.collections.jobs.some((x) => x.id === j.id)) continue;
+      d.collections.jobs.push(j);
+      d.timelines[j.id] = seed.timelines[j.id] || [];
+    }
+    for (const ctr of seed.collections.contracts.filter((x) => ids.includes(x.job_id))) {
+      if (d.collections.contracts.some((x) => x.id === ctr.id || x.contract_number === ctr.contract_number)) continue;
+      d.collections.contracts.push(ctr);
+    }
+    for (const k of ['job', 'ctr', 'ctr_no', 'ms']) d.counters[k] = Math.max(d.counters[k] ?? 0, seed.counters[k]);
   }
   d.backfills = [...(d.backfills || []), ...pending];
   for (const p of oldPos) p.erp_ref = seed.collections.purchase_orders.find((x) => x.id === p.id && x.po_number === p.po_number)?.erp_ref ?? null;

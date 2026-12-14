@@ -41,7 +41,7 @@ export function buildSeed(mode = 'seed') {
     tokens: {},
     refresh_tokens: {},
     webhooks: [],
-    counters: { cus: 110, job: 3020, pbi: 76, sup: 200, jin: 5000, jpy: 7000, pt: 10, tx: 20, whk: 1, inv_no: 1040, ity: 6, itm: 822, po: 2207, po_no: 2207, ctr: 1108, ctr_no: 1108, ms: 20 },
+    counters: { cus: 110, job: 3025, pbi: 76, sup: 200, jin: 5000, jpy: 7000, pt: 10, tx: 20, whk: 1, inv_no: 1040, ity: 6, itm: 822, po: 2207, po_no: 2207, ctr: 1108, ctr_no: 1108, ms: 20 },
     collections: {
       customers: [],
       jobs: [],
@@ -241,6 +241,22 @@ export function buildSeed(mode = 'seed') {
   job({ id: 'job_3020', customer: 'cus_110', name: 'Lumen – Camelback Condo Kitchen', created: 6, contract: 11850,
     site: { line1: '2211 E Camelback Rd #1504', city: 'Phoenix', zip: '85016' },
     lines: [['pbi_65', 64], ['pbi_67', 64], ['pbi_70', 16], ['pbi_76', 1], ['pbi_73', 64]], notes: 'Waiting on slab selection' });
+  // quoted jobs whose contracts are out for signature (CTR-1113..1117)
+  job({ id: 'job_3021', customer: 'cus_101', name: 'Grayhawk – Lot 31 Kitchen', created: 5, contract: 5800,
+    site: { line1: '20311 N 77th Pl', city: 'Scottsdale', zip: '85255' },
+    lines: [['pbi_63', 58], ['pbi_67', 58], ['pbi_76', 1], ['pbi_61', 1], ['pbi_73', 58]], notes: 'Builder spec kitchen – contract sent to purchasing' });
+  job({ id: 'job_3022', customer: 'cus_105', name: 'Studio Mesa – Paradise Valley Primary Bath', created: 4, contract: 5600,
+    site: { line1: '6120 N Invergordon Rd', city: 'Paradise Valley', zip: '85253' },
+    lines: [['pbi_62', 38], ['pbi_67', 38], ['pbi_76', 2], ['pbi_72', 2], ['pbi_69', 14], ['pbi_73', 38]], notes: 'Double vanity with ogee edge' });
+  job({ id: 'job_3023', customer: 'cus_104', name: 'Ironwood – Suite 1200 Pantry', created: 4, contract: 2800,
+    site: { line1: '3800 N Central Ave, Ste 1200', city: 'Phoenix', zip: '85012' },
+    lines: [['pbi_66', 30], ['pbi_67', 30], ['pbi_76', 1], ['pbi_73', 30]], notes: 'Tenant improvement – after-hours install required' });
+  job({ id: 'job_3024', customer: 'cus_108', name: 'Chen – Laundry & Mudroom', created: 2, contract: 2650,
+    site: { line1: '2733 E Quiet Hollow Ln', city: 'Phoenix', zip: '85050' },
+    lines: [['pbi_64', 26], ['pbi_67', 26], ['pbi_76', 1], ['pbi_73', 26]], notes: 'Repeat customer – matching the kitchen granite' });
+  job({ id: 'job_3025', customer: 'cus_110', name: 'Lumen – Biltmore Penthouse Kitchen', created: 3, contract: 15200,
+    site: { line1: '2402 E Esplanade Ln, PH 2', city: 'Phoenix', zip: '85016' },
+    lines: [['pbi_65', 92], ['pbi_67', 92], ['pbi_70', 22], ['pbi_71', 1], ['pbi_76', 1], ['pbi_73', 92]], notes: 'Waterfall island, mitered edges' });
 
   // ---- inventory: types, stock on hand, purchase orders
   const ity = (id, code, name, tracking, unit, description) => ({ ...base(id, daysAgo(400)), code, name, tracking, unit, description, active: true });
@@ -356,6 +372,11 @@ export function buildSeed(mode = 'seed') {
   contract({ jobId: 'job_3013', status: 'sent', created: 3, schedule: three('pending', null, 'pending', null, 'pending'), memo: 'Revised after breakroom layout change – sent for signature' });
   contract({ jobId: 'job_3014', status: 'sent', created: 2, schedule: two('pending', null, 'pending'), memo: 'Three rental units, one contract – sent to property manager for signature' });
   contract({ jobId: 'job_3019', status: 'draft', created: 1, schedule: two('pending', null, 'pending'), memo: 'Ready to send once the vanity edge profile is confirmed' });
+  contract({ jobId: 'job_3021', status: 'sent', created: 4, schedule: two('pending', null, 'pending'), memo: 'Sent to Grayhawk purchasing for signature' });
+  contract({ jobId: 'job_3022', status: 'sent', created: 3, schedule: three('pending', null, 'pending', null, 'pending'), memo: 'Sent to designer and homeowner for e-signature' });
+  contract({ jobId: 'job_3023', status: 'sent', created: 3, schedule: two('pending', null, 'pending'), memo: 'Net invoicing via property manager' });
+  contract({ jobId: 'job_3024', status: 'sent', created: 1, schedule: two('pending', null, 'pending'), memo: 'Sent for e-signature' });
+  contract({ jobId: 'job_3025', status: 'draft', created: 2, schedule: three('pending', null, 'pending', null, 'pending'), memo: 'Final slab hold pending – send once the yard confirms' });
   db.counters.ctr = Math.max(db.counters.ctr, ctrId); db.counters.ctr_no = Math.max(db.counters.ctr_no, ctrNo); db.counters.ms = Math.max(db.counters.ms, msId);
 
   db.timelines.job_3015.push({ at: daysAgo(12), type: 'material_received', message: 'Material received on PO-2202: 8 × Calacatta Lusso Quartz 3cm slab', ref: 'po_2202' });
