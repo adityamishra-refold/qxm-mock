@@ -65,7 +65,7 @@ Content-Type: application/json
 }
 \`\`\`
 
-- \`events\` takes exact event names, or \`["*"]\` for everything. Leaving it out means \`*\`.
+- \`events\` takes event names, or \`["*"]\` for everything. Leaving it out means \`*\`. Dots, underscores and dashes are interchangeable, so \`contract_signed\` matches \`contract.signed\`.
 - The response includes the \`secret\` used to sign deliveries.
 - \`GET /api/v1/webhooks\` lists subscriptions and \`DELETE /api/v1/webhooks/{id}\` removes one. You can also manage them on the Developer page of the console.
 

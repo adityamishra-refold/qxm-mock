@@ -162,7 +162,9 @@ function labelFor(collName, r) {
 }
 
 async function deliverWebhooks(tenantId, event, data) {
-  const hooks = db().webhooks.filter((h) => h.tenant_id === tenantId && h.active && (h.events.includes('*') || h.events.includes(event)));
+  // event names match loosely, so a subscription for contract_signed or contract-signed gets contract.signed
+  const norm = (e) => String(e).toLowerCase().replace(/[._-]/g, '');
+  const hooks = db().webhooks.filter((h) => h.tenant_id === tenantId && h.active && h.events.some((e) => e === '*' || norm(e) === norm(event)));
   for (const hook of hooks) {
     const body = JSON.stringify({ id: `evt_${crypto.randomUUID().slice(0, 12)}`, event, tenant_id: tenantId, created_at: nowIso(), data });
     const sig = crypto.createHmac('sha256', hook.secret).update(body).digest('hex');
