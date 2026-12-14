@@ -970,11 +970,27 @@ function baseUrl(req) {
 
 // Stores created before a collection existed get the baseline records for it (non-destructive;
 // saved with the next write). Lets a hosted sandbox pick up new objects without a reset.
+const BACKFILLS = ['contracts_1109_1112'];
+
 function backfill(d) {
   const missing = Object.values(OBJECTS).map((def) => def.coll).filter((c) => !d.collections[c]);
   const oldPos = (d.collections.purchase_orders || []).filter((p) => !('erp_ref' in p));
-  if (!missing.length && !oldPos.length) return;
+  // one-time additions of seed records to a store that already has the collection (never re-added once applied)
+  const pending = BACKFILLS.filter((b) => !(d.backfills || []).includes(b) && d.seed_mode !== 'empty');
+  if (!missing.length && !oldPos.length && !pending.length) return;
   const seed = buildSeed(d.seed_mode === 'empty' ? 'empty' : 'seed');
+  if (pending.includes('contracts_1109_1112') && !missing.includes('contracts')) {
+    const have = d.collections.contracts;
+    for (const ctr of seed.collections.contracts.filter((x) => ['ctr_1109', 'ctr_1110', 'ctr_1111', 'ctr_1112'].includes(x.id))) {
+      if (have.some((x) => x.id === ctr.id || x.contract_number === ctr.contract_number)) continue;
+      have.push(ctr);
+      const tl = (d.timelines[ctr.job_id] ||= []);
+      for (const e of seed.timelines[ctr.job_id] || []) if (e.ref === ctr.id && !tl.some((x) => x.ref === e.ref && x.type === e.type && x.at === e.at)) tl.push(e);
+      tl.sort((x, y) => x.at.localeCompare(y.at));
+    }
+    for (const k of ['ctr', 'ctr_no', 'ms']) d.counters[k] = Math.max(d.counters[k] ?? 0, seed.counters[k]);
+  }
+  d.backfills = [...(d.backfills || []), ...pending];
   for (const p of oldPos) p.erp_ref = seed.collections.purchase_orders.find((x) => x.id === p.id && x.po_number === p.po_number)?.erp_ref ?? null;
   for (const c of missing) d.collections[c] = seed.collections[c];
   for (const [k, v] of Object.entries(seed.counters)) if (d.counters[k] === undefined) d.counters[k] = v;
