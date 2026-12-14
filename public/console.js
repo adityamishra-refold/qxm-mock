@@ -823,7 +823,10 @@ document.addEventListener('change', async (ev) => {
 
 let searchTimer;
 $('#search').addEventListener('input', (ev) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.q = ev.target.value.trim(); render(); }, 150); });
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeDrawer(); });
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') closeDrawer();
+  if (ev.key === 'Enter' && ev.target.id === 'admin-token') { ev.preventDefault(); $('#admin-unlock')?.click(); }
+});
 setInterval(() => $$('[data-ago]').forEach((el) => { el.textContent = ago(el.dataset.ago); }), 30000);
 
 (async function boot() {
