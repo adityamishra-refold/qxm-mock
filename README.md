@@ -153,7 +153,7 @@ On the hosted copy:
 
 - The QXM API (`/oauth/token`, `/api/v1/*`) works with the sandbox credentials as usual.
 - Console data views are open to anyone with the URL. The data is fictional.
-- Credentials are shown on the Developer page to anyone. Edits, reset and settings need the admin token. Enter it on the **Developer** page, or send it as the `X-Mock-Admin-Token` header, for example: `curl -X POST https://<project>.vercel.app/mock/reset -H "X-Mock-Admin-Token: …"`.
+- Credentials are shown on the Developer page to anyone. The deployment's own console can edit, reset and change settings without a token (it sends `X-QXM-Console: 1` from its own origin). Anything else calling `/mock/*` needs the admin token in the `X-Mock-Admin-Token` header, for example: `curl -X POST https://<project>.vercel.app/mock/reset -H "X-Mock-Admin-Token: …"`.
 
 Locally (`npm start`), nothing changes: data lives in `data/db.json` and localhost is always admin. Set `KV_REST_API_URL` and `KV_REST_API_TOKEN` locally to run against the hosted Redis.
 
