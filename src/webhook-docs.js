@@ -83,6 +83,7 @@ Every delivery has the same envelope:
 ${j(envelope('milestone.completed', { '…': 'event specific, see below' }))}
 
 - \`id\` is unique per delivery. Use it to ignore duplicates.
+- \`tenant_id\` names the QXM account that sent the event. It matches \`tenant.id\` from \`GET /api/v1/me\`, so use \`tenant_id\` as the account identifier path.
 - \`X-QXM-Signature\` is \`sha256=\` followed by the hex HMAC-SHA256 of the raw request body, keyed with the subscription's \`secret\`.
 - QXM waits up to 5 seconds for a response. Any response counts as delivered.
 - Failed deliveries are **not retried** in this sandbox. Every delivery, with its status code, shows on the **API activity** page as \`webhook → <url>\`.
