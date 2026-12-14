@@ -1,7 +1,7 @@
 // Webhook guide served at /webhooks.md (add ?download=1 to save it). Generated so the base URL is always right.
 export function buildWebhookDocs(baseUrl) {
   const j = (v) => '```json\n' + JSON.stringify(v, null, 2) + '\n```';
-  const envelope = (event, data) => ({ id: 'evt_3f9a1c2b7d4e', event, created_at: '2026-12-13T17:42:08.311Z', data });
+  const envelope = (event, data) => ({ id: 'evt_3f9a1c2b7d4e', event, tenant_id: 'ten_cavecreek', created_at: '2026-12-13T17:42:08.311Z', data });
   const qbo = (type, id) => ({ system: 'quickbooks', type, id, doc_number: null, url: null, synced_at: '2026-11-22T09:14:02.000Z' });
 
   const milestone = { id: 'ms_9', seq: 2, name: 'Templating complete', basis: 'pct', pct: 25, amount: 5350, status: 'completed', due_date: null, completed_at: '2026-12-13T17:42:08.290Z', erp_ref: null };

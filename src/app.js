@@ -164,7 +164,7 @@ function labelFor(collName, r) {
 async function deliverWebhooks(tenantId, event, data) {
   const hooks = db().webhooks.filter((h) => h.tenant_id === tenantId && h.active && (h.events.includes('*') || h.events.includes(event)));
   for (const hook of hooks) {
-    const body = JSON.stringify({ id: `evt_${crypto.randomUUID().slice(0, 12)}`, event, created_at: nowIso(), data });
+    const body = JSON.stringify({ id: `evt_${crypto.randomUUID().slice(0, 12)}`, event, tenant_id: tenantId, created_at: nowIso(), data });
     const sig = crypto.createHmac('sha256', hook.secret).update(body).digest('hex');
     const started = Date.now();
     let status = 0; let error = null;
