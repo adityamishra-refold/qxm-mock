@@ -44,7 +44,7 @@ const ADMIN_KEY = 'qxm_mock_admin_token';
 const adminHeaders = () => { const t = localStorage.getItem(ADMIN_KEY); return t ? { 'X-Mock-Admin-Token': t } : {}; };
 
 async function adminFetch(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', ...adminHeaders(), ...(opts.headers || {}) } });
+  const res = await fetch(path, { ...opts, headers: { 'X-QXM-Console': '1', 'content-type': 'application/json', ...adminHeaders(), ...(opts.headers || {}) } });
   const text = await res.text();
   const body = text ? JSON.parse(text) : null;
   if (!res.ok) { const msg = body?.error?.message || `HTTP ${res.status}`; toast(esc(msg), 'Error', 'err'); throw new Error(msg); }

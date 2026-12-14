@@ -938,9 +938,18 @@ function safeEqual(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-// Admin = the machine running the mock, or anyone presenting MOCK_ADMIN_TOKEN.
+// The console served by this deployment: it sends X-QXM-Console and its page's origin.
+function fromOwnConsole(req) {
+  if (req.headers['x-qxm-console'] !== '1') return false;
+  const host = req.headers['x-forwarded-host'] || req.headers.host;
+  const src = req.headers.origin || req.headers.referer;
+  try { return !!src && new URL(src).host === host; } catch { return false; }
+}
+
+// Admin = the machine running the mock, the console of this deployment, or anyone presenting MOCK_ADMIN_TOKEN.
 function isAdmin(req) {
   if (!isRemote(req) || process.env.MOCK_ALLOW_REMOTE_ADMIN === '1') return true;
+  if (fromOwnConsole(req)) return true;
   return !!ADMIN_TOKEN && safeEqual(req.headers['x-mock-admin-token'], ADMIN_TOKEN);
 }
 
