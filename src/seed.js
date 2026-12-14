@@ -352,10 +352,10 @@ export function buildSeed(mode = 'seed') {
   contract({ jobId: 'job_3017', status: 'signed', created: 10, signed: 9, schedule: two('completed', 9, 'pending'), memo: 'Signed – not pushed to QuickBooks yet' });
   contract({ jobId: 'job_3018', status: 'sent', created: 3, schedule: two('pending', null, 'pending'), memo: 'Sent for e-signature' });
   contract({ jobId: 'job_3020', status: 'draft', created: 6, schedule: three('pending', null, 'pending', null, 'pending'), memo: 'Waiting on slab selection before sending' });
-  contract({ jobId: 'job_3011', status: 'signed', created: 34, signed: 33, estimate: 1231, schedule: two('invoiced', 33, 'pending'), memo: 'Install booked – complete the install milestone to bill the balance' });
-  contract({ jobId: 'job_3013', status: 'signed', created: 27, signed: 25, estimate: 1236, schedule: three('invoiced', 25, 'completed', 2, 'pending'), memo: 'Templating done – waiting on the progress invoice' });
+  contract({ jobId: 'job_3011', status: 'sent', created: 4, schedule: two('pending', null, 'pending'), memo: 'Sent for e-signature' });
+  contract({ jobId: 'job_3013', status: 'sent', created: 3, schedule: three('pending', null, 'pending', null, 'pending'), memo: 'Revised after breakroom layout change – sent for signature' });
   contract({ jobId: 'job_3014', status: 'sent', created: 2, schedule: two('pending', null, 'pending'), memo: 'Three rental units, one contract – sent to property manager for signature' });
-  contract({ jobId: 'job_3019', status: 'signed', created: 8, signed: 7, schedule: two('completed', 7, 'pending'), memo: 'Signed in person at the showroom – not in QuickBooks yet' });
+  contract({ jobId: 'job_3019', status: 'draft', created: 1, schedule: two('pending', null, 'pending'), memo: 'Ready to send once the vanity edge profile is confirmed' });
   db.counters.ctr = Math.max(db.counters.ctr, ctrId); db.counters.ctr_no = Math.max(db.counters.ctr_no, ctrNo); db.counters.ms = Math.max(db.counters.ms, msId);
 
   db.timelines.job_3015.push({ at: daysAgo(12), type: 'material_received', message: 'Material received on PO-2202: 8 × Calacatta Lusso Quartz 3cm slab', ref: 'po_2202' });
